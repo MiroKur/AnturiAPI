@@ -222,7 +222,7 @@ class AnturiTestit(unittest.TestCase):
     def test_dokumentaatio(self):
         self.assertIn("SwaggerUIBundle", self.api.get("/docs").text)
         polut = self.api.get("/openapi.json").json()["paths"]
-        self.assertEqual(sum(len(metodit) for metodit in polut.values()), 11)
+        self.assertEqual(sum(len(metodit) for metodit in polut.values()), 14)
         for metodit in polut.values():
             for metodi, tiedot in metodit.items():
                 self.assertTrue(tiedot["summary"])

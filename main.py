@@ -43,6 +43,8 @@ async def syotevirhe(request: Request, virhe: RequestValidationError):
         "id": "Anna positiivinen kokonaislukutunnus.",
         "anturi_id": "Anna positiivinen anturitunnus kokonaislukuna.",
         "mittaus_id": "Anna positiivinen mittaustunnus kokonaislukuna.",
+        "tunniste": "Anna 1–32 merkin lohkotunniste (A–Z, a–z, 0–9, _ tai -).",
+        "ensimmainen_anturi": "Anna ensimmäinen anturi ja sen id.",
         "lohko": "Käytä 1–32 merkkiä joukosta A–Z, a–z, 0–9, _ ja -.",
         "tila": "Sallitut tilat ovat normaali, virhe, huolto ja pois_kaytosta.",
         "lampotila": "Anna lämpötila lukuna enintään yhdellä desimaalilla. Alaraja on −273,1 °C.",

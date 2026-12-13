@@ -140,3 +140,20 @@ class Virhe(BaseModel):
 # Vain reitit, joilla haetaan olemassa olevaa anturia, tarvitsevat tämän
 # OpenAPI-kuvauksen. Varsinaisen poikkeuksen nostaa database.hae_anturi.
 ANTURIA_EI_LOYDY = {404: {"model": Virhe, "description": "Anturia ei löytynyt."}}
+
+
+# Lohkon luonnissa ensimmäinen laite saa lohkonsa ulommasta viestistä.
+# Syote kieltää ylimääräiset kentät myös sisäkkäisessä JSON-oliossa.
+class EnsimmainenAnturi(Syote):
+    id: Tunnus = Field(examples=[32])
+
+
+class UusiLohko(Syote):
+    tunniste: Lohko
+    ensimmainen_anturi: EnsimmainenAnturi
+
+
+# Sama pelkistetty malli käy POST-vastaukseen sekä listaan ja yksittäishakuun.
+# Varsinaiset mittaustiedot pyydetään erikseen lohkon anturireitiltä.
+class LohkonTiedot(BaseModel):
+    tunniste: Lohko
