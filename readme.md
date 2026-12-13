@@ -2,42 +2,77 @@
 
 Tehdashallin anturien rekisteröinti, lämpötilamittaukset ja tilahistoria. Rajapinta käyttää JSONia. Pyyntöjä voi kokeilla suoraan selaimella Swagger UI:ssa.
 
-**[Tekoälyn käyttö ja työn tarkistus](raportti.md#tekoälyn-käyttö-ja-työn-tarkistus)** · [Vaatimusten tarkistus](raportti.md#vaatimusten-tarkistus) · [Swagger UI paikallisella palvelimella](http://127.0.0.1:8000/docs)
+**OpenAI Codex kirjoitti tämän version koodin, testit ja tekniset ohjeet.** Opiskelija vastaa suunnitteluratkaisuista, tarkistaa niiden toimivuuden, osaa selittää toteutuksen ja kirjoittaa palautettavan raportin sekä tekoälyselosteen itse. [Suunnittelumuistiinpanot](docs/suunnittelumuistiinpanot.md) ovat tekoälyn tuottamaa tausta-aineistoa. Opiskelijan [raportti.md](raportti.md) on jätetty ennalleen ja kuvaa aiempaa versiota.
 
-## 1. Käynnistys
+[Asennus](#1-asennus) · [Vanhan kannan siirto](#vanhan-kannan-siirto) · [Esimerkkiketju](#2-kokeile-yhtä-anturia) · [Reitit](#kaikki-rest-operaatiot) · [Testit](#3-automaattiset-testit)
 
-Tarvitset Python 3.13:n, pipin, venv-moduulin ja kirjoitusoikeuden projektikansioon. Avaa pääte **AnturiAPI**-kansiossa, jossa näkyvät `main.py` ja `requirements.txt`. Jos aloitat GitHubista, tarvitset Gitin ja pääsyn repositorioon. Hae lähdekoodi kummassakin käyttöjärjestelmässä näin.
+## 1. Asennus
+
+Tarvitset Python 3.13:n, pipin, venv-moduulin ja kirjoitusoikeuden kansioon. SQLite sisältyy Pythoniin. Erillistä tietokantapalvelinta ei tarvita. GitHubista haettaessa tarvitset Gitin ja pääsyn repositorioon. Hae juuri tämä haara uuteen kansioon.
 
 ```sh
-git clone https://github.com/MiroKur/AnturiAPI.git
-cd AnturiAPI
+git clone --branch feat/anturit-lohkot-valvonta --single-branch https://github.com/MiroKur/AnturiAPI.git AnturiAPI-kehitys
+cd AnturiAPI-kehitys
 ```
 
-Jos latasit lähdekoodin ZIP-tiedostona, pura se ja siirry kansioon, jossa on `main.py`. SQLite sisältyy Pythoniin. Erillistä tietokantapalvelinta tai ympäristömuuttujia ei tarvita.
+Jos latasit haaran ZIP-tiedostona, pura se ja siirry kansioon, jossa on `main.py`. Käytä alla oman järjestelmäsi komentoja. Virtuaaliympäristöä ei tarvitse aktivoida.
 
 ### Windows (PowerShell)
 
 ```powershell
-py -3.13 -m venv .venv
+python --version
+python -m venv .venv
+.\.venv\Scripts\python.exe --version
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-### Linux ja macOS
+Jos oletustulkki ei ole 3.13, käytä kahden ensimmäisen komennon sijaan `py -3.13 --version` ja `py -3.13 -m venv .venv`. Varmista ennen asennusta, että myös virtuaaliympäristön versio on 3.13.x.
+
+### Linux
 
 ```bash
+python3.13 --version
 python3.13 -m venv .venv
+.venv/bin/python --version
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-Jos Debianissa tai Ubuntussa virtuaaliympäristön luonti pysähtyy `ensurepip`-virheeseen, asenna käyttämääsi Python-versiota vastaava venv-paketti (esimerkiksi `python3.13-venv`) ja suorita komennot uudelleen. Jos käytössäsi on jo uv, voit myös korvata ensimmäisen komennon komennolla `uv venv --python 3.13 --seed .venv`.
+Jos venv ilmoittaa puuttuvasta ensurepip-moduulista, asenna jakelun vastaava venv-paketti (esimerkiksi `python3.13-venv`). Jos koneessa on jo uv, myös `uv venv --python 3.13 --seed .venv` käy ympäristön luontiin.
 
-Avaa **[Swagger UI](http://127.0.0.1:8000/docs)**. Polusta [openapi.json](http://127.0.0.1:8000/openapi.json) saat koneellisesti luettavan kuvauksen. Kirjastojen asennus ja Swaggerin selaintiedostojen lataus verkosta vaativat verkkoyhteyden. API ja tietokanta toimivat paikallisesti.
+### Vanhan kannan siirto
 
-Ensimmäinen käynnistys luo tyhjän `anturit.sqlite3`-tiedoston ohjelman viereen. Tiedot säilyvät käynnistysten välillä. Pysäytä palvelin painamalla Ctrl+C. Seuraavalla kerralla riittää oman käyttöjärjestelmän viimeinen komento. Jos portti 8000 on varattu, lisää komentoon `--port 8001` ja vaihda portti myös selaimen osoitteeseen.
+**Uudessa asennuksessa siirry suoraan käynnistykseen.** Jos projektissa on jo tämän haaran neljän taulun kanta, sitä voi käyttää sellaisenaan. Käynnistys ei muuta vanhaa rakennetta automaattisesti. Vanhan tai tuntemattoman rakenteen kohdalla käynnistys keskeytyy.
+
+Version `31fccc3` kolmen taulun kannan siirto tehdään erikseen. Pysäytä kaikki kantaa käyttävät prosessit ja pidä ne suljettuina vaihdon loppuun asti. Säilytä myös oma varmuuskopio. Alkutilanteessa vanha kanta on projektin juuressa nimellä `anturit.sqlite3`.
+
+1. Aja Windowsissa `.\.venv\Scripts\python.exe migraatio.py` tai Linuxissa `.venv/bin/python migraatio.py`.
+2. Ohjelma avaa alkuperäisen vain lukuun. Onnistuneen ajon tulostamassa `siirto-…`-kansiossa on `varmistus.sqlite3` ja tarkistettu `uusi.sqlite3`. Jos saat virheen, älä vaihda kantaa. Mahdollinen `kesken.sqlite3` ei ole valmis kanta.
+3. Tarkista kopio esimerkiksi käynnistämällä haara erillisessä testikansiossa, johon kopioit uuden tiedoston nimellä `anturit.sqlite3`. Vertaa antureita, mittauksia ja historiaa alkuperäiseen. Käytä tarkistukseen erillistä kopiota, koska valvonta käynnistyy heti.
+4. Siirrä pysäytetyn palvelun vanha tiedosto ja mahdolliset samannimiset `-wal`, `-shm` ja `-journal`-sivutiedostot talteen omaan kansioonsa projektin ulkopuolelle. Kopioi valmis `uusi.sqlite3` tyhjälle paikalle nimellä `anturit.sqlite3`. Säilytä varmistus. Palautuksessa pysäytä palvelu, ota nykyinen kanta talteen ja käytä alkuperäistä kantaa vanhan sovellusversion kanssa. Siirron jälkeiset uudet rivit eivät ole vanhassa kopiossa.
+
+Siirto muodostaa lohkot yksilöllisistä tunnisteista. Aiemman historian lähde ja syy ovat `tuntematon`. Tuntematon luontiaika jää tyhjäksi. Viimeiseksi yhteydeksi tulee uusin säilynyt mittausaika, jos sellainen on. Vanhoilla normaalitilan laitteilla ensimmäinen 300 sekunnin jakso alkaa **siirtohetkestä**. Käynnistys ei nollaa jaksoa.
+
+### Käynnistys
+
+Aja **yhdellä työntekijäprosessilla**, jotta samalle tiedostolle käynnistyy vain yksi valvontatehtävä. Osoite rajaa palvelun omalle koneelle.
+
+**Windows**
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+**Linux**
+
+```bash
+.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1
+```
+
+Avaa [Swagger UI](http://127.0.0.1:8000/docs) tai [OpenAPI-kuvaus](http://127.0.0.1:8000/openapi.json). Swagger lataa selaintiedostoja verkosta. Ensimmäinen käynnistys luo puuttuvan `anturit.sqlite3`-tiedoston ohjelman viereen. Pysäytä palvelin painamalla Ctrl+C. Seuraavalla kerralla riittää käynnistyskomento.
 
 ## 2. Kokeile yhtä anturia
+
+**Yli viiden minuutin tauko Swaggerissa voi siirtää laitteen virhetilaan.** Tarkista tila ja palauta tarkastettu laite tarvittaessa pyynnöllä `PUT /anturit/32/tila` ja rungolla `{"tila":"normaali"}`. Yhteyskatko voi lisätä esimerkin historiaan ylimääräisen tapahtuman.
 
 Avaa Swaggerissa haluamasi toiminto, valitse **Try it out**, täytä polun tunnus ja mahdollinen JSON-runko, paina **Execute** ja katso **Server response**. Esimerkki alkaa tyhjästä tietokannasta. Jos tunnus 32 on jo käytössä, käytä toista vapaata tunnusta koko esimerkissä.
 
@@ -55,6 +90,11 @@ Avaa Swaggerissa haluamasi toiminto, valitse **Try it out**, täytä polun tunnu
 | 10 | `PUT /anturit/32/lohko` | `{"lohko":"B1_2"}` | 200, anturi siirtyy uuteen lohkoon |
 | 11 | `GET /anturit/32` | – | 200, uusi lohko ja vaiheen 2 mittaus |
 | 12 | `DELETE /mittaukset/{mittaus_id}` | – | Käytä vaiheen 2 mittaus-ID:tä. Saat poistetun mittauksen (200). |
+| 13 | `GET /lohkot/A13_13` | – | 404, viimeinen anturi siirrettiin vaiheessa 10 |
+| 14 | `GET /lohkot/A13_13/anturit` | – | 200 ja tyhjä lista |
+| 15 | `POST /lohkot` | `{"tunniste":"A13_13","ensimmainen_anturi":{"id":33}}` | 201, lohko ja uusi laite syntyvät yhdessä |
+| 16 | `GET /lohkot` | – | 200, tunnisteet A13_13 ja B1_2 |
+| 17 | `GET /lohkot/A13_13/anturit` | – | 200, anturin 33 viimeisin mittaus on `null` |
 
 ### Esimerkkiviestit
 
@@ -88,14 +128,14 @@ Vastauksessa (201) `id` yksilöi mittauksen. Poistopolku olisi tässä tapaukses
 
 ```json
 [
-  {"anturi_id": 32, "vanha_tila": "normaali", "uusi_tila": "virhe", "aika": "2026-12-13T10:05:00Z"}
+  {"anturi_id": 32, "vanha_tila": "normaali", "uusi_tila": "virhe", "aika": "2026-12-13T10:01:00Z", "lahde": "anturi", "syy": "yleinen_virhe"}
 ]
 ```
 
 Jos lähetät nyt uuden mittauksen, saat koodin 409 ja seuraavan viestin.
 
 ```json
-{"detail": "Virhetilassa oleva anturi ei voi lähettää mittauksia."}
+{"detail": "Vain normaalitilassa oleva anturi voi lähettää mittauksia."}
 ```
 
 ### Syötteet ja aikahaku
@@ -110,6 +150,10 @@ Jos lähetät nyt uuden mittauksen, saat koodin 409 ja seuraavan viestin.
 GET /anturit/32?alku=2026-12-13T00:00:00Z&loppu=2026-12-13T23:59:59.999999Z
 ```
 
+### Tila ja valvonta
+
+Uusi anturi aloittaa normaalina. Muita tiloja ovat `virhe`, `huolto` ja `pois_kaytosta`. Mittaus hyväksytään vain normaalitilassa. Hallinnan sallitut siirtymät löytyvät [tilakaaviosta](docs/suunnittelumuistiinpanot.md#tilakone). Saman tilan toisto ei lisää historiaa. Valvonta tarkistaa hiljaisuuden käynnistyksessä ja noin 10 sekunnin välein. Vähintään 300 sekunnin hiljaisuus viimeisestä hyväksytystä mittauksesta tai myöhemmästä normaalijakson alusta tuottaa yhteyskatkon. Tarkistus voi viivästyä esimerkiksi prosessin ollessa pysäytettynä. Mittausväli 10 s on mitoitusoletus. Palvelin ei luo mittauksia.
+
 ### Kaikki REST-operaatiot
 
 Aaltosulkeissa oleva nimi korvataan oikealla arvolla. Valinnaiset hakuehdot annetaan URL:n kyselyosassa. Lista voi olla tyhjä.
@@ -120,11 +164,14 @@ Aaltosulkeissa oleva nimi korvataan oikealla arvolla. Valinnaiset hakuehdot anne
 | `GET /anturit` | valinnainen `tila` | 200 · lista antureista |
 | `GET /anturit/{anturi_id}` | valinnaiset `alku`, `loppu` | 200 · AnturinTiedot mittauksineen |
 | `PUT /anturit/{anturi_id}/lohko` | `lohko` | 200 · Anturi uudessa lohkossa |
-| `GET /lohkot/{lohko}/anturit` | – | 200 · lista, jossa viimeisin mittaus tai `null` |
+| `POST /lohkot` | `tunniste`, `ensimmainen_anturi` | 201 · lohkon tunniste |
+| `GET /lohkot` | – | 200 · lista lohkoista |
+| `GET /lohkot/{tunniste}` | – | 200 · lohkon tunniste |
+| `GET /lohkot/{tunniste}/anturit` | – | 200 · lista, jossa viimeisin mittaus tai `null` |
 | `POST /anturit/{anturi_id}/mittaukset` | `lampotila` | 201 · Mittaus |
 | `DELETE /mittaukset/{mittaus_id}` | – | 200 · poistettu Mittaus |
 | `POST /anturit/{anturi_id}/virheet` | `tila` on aina `virhe` | 200 · Anturi |
-| `PUT /anturit/{anturi_id}/tila` | `tila` on `normaali` tai `virhe` | 200 · Anturi |
+| `PUT /anturit/{anturi_id}/tila` | `tila` tilakaavion mukaan | 200 · Anturi |
 | `GET /anturit/{anturi_id}/tilamuutokset` | – | 200 · kaikki siirtymät aikajärjestyksessä |
 | `GET /virheet` | valinnaiset `anturi_id`, `alku`, `loppu` | 200 · vikojen alkamishetket vanhimmasta alkaen |
 
@@ -134,8 +181,8 @@ Varsinainen API kertoo syyn JSON-kentässä `detail`.
 
 | Koodi tai oire | Miten edetä |
 | --- | --- |
-| 404 | Tarkista anturin tai mittauksen tunnus. Jo poistettua mittausta ei löydy. |
-| 409 | Käytä vapaata anturitunnusta. Jos laite on virhetilassa, tarkista se ennen palautusta hallintareitillä. |
+| 404 | Tarkista anturin, lohkon tai mittauksen tunnus. Jo poistettua mittausta ei löydy. |
+| 409 | Tarkista varattu tunnus tai kielletty tilasiirtymä. Mittaus vaatii normaalitilan. |
 | 422 | Tarkista kentät, tietotyypit, desimaalit, sallitut tilat ja aikarajojen järjestys. |
 | 500 | Tarkista palvelimen loki. Asiakkaalle ei näytetä teknistä virhettä. |
 | 503 | Tarkista tietokantatiedoston saatavuus ja lukitus. Yritä myöhemmin uudelleen. |
@@ -158,9 +205,9 @@ Suorita asennuksen jälkeen projektikansiossa. Palvelimen ei tarvitse olla käyn
 .venv/bin/python -m unittest -v
 ```
 
-Suunnittelu, rajaukset, testien tulkinta sekä tekoälyn käyttö kuvataan tiedostossa [raportti.md](raportti.md). Kehitysvaiheet näkyvät komennolla `git log --oneline`, jos Git on asennettu.
+Versiossa `31fccc3` kaikki 27 lähtötestiä menivät läpi Python 3.13.5:llä Linuxissa. Tässä haarassa samoja toimintoja testataan uudella tietokantakerroksella. Esimerkiksi aiemmin tuntematon `huolto` on nyt sallittu tila, joten tuntemattoman tilan kokeessa käytetään arvoa `epaselva`. Kehitysvaiheet näet komennolla `git log --oneline 31fccc3..HEAD`.
 
-Testien pitäisi päättyä tulokseen `OK` (27 testiä). Testit käyttävät FastAPIn TestClientiä ja Pythonin unittest-kirjastoa. Ne eivät tarvitse Swaggerin verkkotiedostoja.
+Puhtaassa Python 3.13.5 -ympäristössä kaikki 46 testiä läpäisivät ajon (`OK`). Testit käyttävät FastAPIn TestClientiä ja Pythonin unittest-kirjastoa. Ne eivät tarvitse Swaggerin verkkotiedostoja.
 
 ## 4. CORS ja paikallinen käyttö
 
@@ -172,49 +219,26 @@ Jos tarvitset erillistä selainasiakasta, aseta ennen käynnistystä vain tarvit
 
 ```powershell
 $env:ANTURIAPI_CORS_ORIGINS = "http://localhost:3000"
-.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
 **Linux**
 
 ```bash
-ANTURIAPI_CORS_ORIGINS=http://localhost:3000 .venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
+ANTURIAPI_CORS_ORIGINS=http://localhost:3000 .venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000 --workers 1
 ```
 
 Vain GET, POST, PUT ja DELETE ovat sallittuja. JSONia varten sallitaan Content-Type. Tunnistetietoja ei sallita CORS-asetuksissa. Selain tekee tarvittaessa OPTIONS-esikyselyn automaattisesti. PowerShellissä poista asetus komennolla `Remove-Item Env:ANTURIAPI_CORS_ORIGINS` ja käynnistä palvelin uudelleen. Linux-esimerkin asetus koskee vain yhtä käynnistystä.
 
-## 5. Projektin rakenne
+## 5. Miten tiedostot liittyvät toisiinsa?
 
-```text
-AnturiAPI/
-├── main.py              FastAPI, käynnistys, CORS ja virheet
-├── database.py          SQLite, taulut, yhteydet ja transaktiot
-├── models.py            Pydanticin syöte- ja vastausmallit
-├── rajaus.py            hakuehdot ja UTC-aikavälit
-├── routers/
-│   ├── __init__.py      Python-paketin alustus
-│   ├── anturit.py       anturit ja lohkot
-│   ├── mittaukset.py    mittauksen lisäys ja poisto
-│   └── tilat.py         tila, historia ja virheet
-├── test_api.py          rajapinnan ja tietokannan testit
-├── test_cors.py         selaimen CORS-käytännön testit
-├── requirements.txt     asennettavat versiot
-├── .gitignore           paikallisten tiedostojen rajaus
-├── readme.md            käyttöohje
-└── raportti.md          suunnitteluratkaisut ja tarkistukset
-```
+Seuraa esimerkiksi vaihetta 2, jossa `POST /anturit/32/mittaukset` saa rungon `{"lampotila":21.4}`.
 
-## Miten tiedostot liittyvät toisiinsa?
+1. [main.py](main.py) rekisteröi neljä reititintä. Käynnistys avaa tietokannan ja aloittaa [valvonnan](services/valvonta.py) tiedoston [config.py](config.py) aikaväleillä.
+2. [schemas.py](schemas.py) rajaa polun tunnuksen ja JSON-rungon. [rajaus.py](rajaus.py) tarkistaa kyselyparametrit ja lukuhakujen aikavälit.
+3. [database.py](database.py) antaa reitille yhden SQLModel-istunnon. Kirjoituslukko varataan ennen tilan lukua. [models.py](models.py) kuvaa taulut. [enums.py](enums.py) määrittelee tilat, lähteet ja syyt.
+4. [routers/mittaukset.py](routers/mittaukset.py) tarkistaa tilan, tallentaa mittauksen ja päivittää yhteysajan. `flush` antaa mittaustunnuksen. Onnistunut transaktio vahvistetaan ennen 201-vastauksen lähettämistä.
+5. [routers/anturit.py](routers/anturit.py) lukee mittaukset ja [routers/lohkot.py](routers/lohkot.py) näyttää lohkon uusimmat tulokset. Molemmat käyttävät [lohkopalvelua](services/lohkot.py) rekisteröinnissä.
+6. [routers/tilat.py](routers/tilat.py) vastaanottaa viat ja hallinnan muutokset. [Tilapalvelu](services/tilat.py) tallentaa myös valvonnan havaitsemat viat samoilla säännöillä.
 
-Seuraa esimerkin mittausta 21,4 °C. Anturi 32 on jo rekisteröity. Pyyntö on `POST /anturit/32/mittaukset` ja runko `{"lampotila":21.4}`.
-
-| Vaihe | Koodin kohta | Miksi tätä tarvitaan? |
-| --- | --- | --- |
-| 1. Käynnistys | [main.py](main.py) · `lifespan` ja `include_router` | Uvicorn lataa sovelluksen. Reitittimet yhdistävät polut funktioihin, ja alustus luo puuttuvat taulut ennen ensimmäistä pyyntöä. |
-| 2. Syötteen tarkistus | [models.py](models.py) · `Tunnus`, `UusiMittaus` | FastAPI saa vaaditut tyypit reittifunktion parametreista. Pydantic tarkastaa arvot. Jos lämpötila on 21,45, käsittely päättyy jo tässä koodiin 422. |
-| 3. Tilatarkistus | [routers/mittaukset.py](routers/mittaukset.py) · `lisaa_mittaus` | Reitti kutsuu funktiota `hae_anturi`. Olematon laite saa 404:n. Virhetilassa oleva laite saa 409:n. |
-| 4. Tallennus | [database.py](database.py) · `yhteys`, `aikaleima` | Reitti suorittaa INSERT-lauseen samassa transaktiossa kuin tilatarkistuksen. SQLiten antama `lastrowid` yksilöi uuden mittauksen. |
-| 5. Vastaus | [routers/mittaukset.py](routers/mittaukset.py) · `return Mittaus(...)` | Paluu sulkee with-lohkon ja vahvistaa muutoksen. FastAPI lähettää mittaustunnuksen, anturitunnuksen, arvon ja ajan JSONina koodilla 201. |
-| 6. Lukeminen | [routers/anturit.py](routers/anturit.py) · `anturin_tiedot` ja [rajaus.py](rajaus.py) · `aikavali` | GET-pyyntö lukee arvon tietokannasta. Ilman aikarajoja se näyttää enintään kymmenen uusinta mittausta. |
-
-**Kokeile seuraavaksi vikaa.** Avaa [routers/tilat.py](routers/tilat.py) ja seuraa funktioita `ilmoita_virhe` ja `aseta_tila`. Mikä rivi estää toisen historiakirjauksen, jos sama ilmoitus lähetetään uudelleen? Etsi vertailu `anturi["tila"] == uusi_tila` ja sen jälkeinen paluu. Tarkista sama sääntö [test_api.py](test_api.py)-tiedoston testistä `test_samanaikaiset_ilmoitukset`.
+Alkuperäisten rajapintatestien lisäksi testitiedostot `test_lohkot.py`, `test_tilat.py`, `test_valvonta.py`, `test_migraatio.py` ja `test_cors.py` tarkistavat omat kokonaisuutensa. [migraatio.py](migraatio.py) ajetaan erikseen vain vanhaa kantaa siirrettäessä.
