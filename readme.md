@@ -31,7 +31,7 @@ python3.13 -m venv .venv
 .venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-Jos Debianissa tai Ubuntussa virtuaaliympäristön luonti pysähtyy `ensurepip`-virheeseen, asenna käyttämääsi Python-versiota vastaava venv-paketti (esimerkiksi `python3.13-venv`) ja suorita komennot uudelleen.
+Jos Debianissa tai Ubuntussa virtuaaliympäristön luonti pysähtyy `ensurepip`-virheeseen, asenna käyttämääsi Python-versiota vastaava venv-paketti (esimerkiksi `python3.13-venv`) ja suorita komennot uudelleen. Jos käytössäsi on jo uv, voit myös korvata ensimmäisen komennon komennolla `uv venv --python 3.13 --seed .venv`.
 
 Avaa **[Swagger UI](http://127.0.0.1:8000/docs)**. Polusta [openapi.json](http://127.0.0.1:8000/openapi.json) saat koneellisesti luettavan kuvauksen. Kirjastojen asennus ja Swaggerin selaintiedostojen lataus verkosta vaativat verkkoyhteyden. API ja tietokanta toimivat paikallisesti.
 
@@ -103,7 +103,7 @@ Jos lähetät nyt uuden mittauksen, saat koodin 409 ja seuraavan viestin.
 - Anturin tunnus on yksilöllinen positiivinen kokonaisluku. Lohkotunnus on 1–32 merkkiä pitkä. Sallitut merkit ovat A–Z, a–z, 0–9, alaviiva ja yhdysmerkki. Isot ja pienet kirjaimet erotellaan.
 - Anna lämpötila JSON-lukuna celsiusasteina. Käytä desimaalipistettä. Esimerkiksi `21.4` ja `21.0` kelpaavat, `21.45` ja merkkijono `"21.4"` hylätään. Myös kokonaisluku `21` tarkoittaa 21,0 astetta.
 - `GET /anturit/32` palauttaa enintään kymmenen uusinta mittausta, uusin ensin. `alku` tai `loppu` poistaa lukumäärärajan. Molemmat rajat otetaan mukaan. Myös `GET /virheet` hyväksyy samat aikarajat.
-- Käytä ISO 8601 -muotoa `VVVV-KK-PPTtt:mm:ssZ`. Sekunnin perään voi lisätä pisteen ja 1–6 numeroa. Myös poikkeama UTC-ajasta, kuten `+02:00`, kelpaa Z:n sijaan. Anna kukin kyselyparametri vain kerran. Esimerkiksi `Z` tarkoittaa UTC-aikaa. Jos käytät plusmerkkiä suoraan URL-osoitteessa, koodaa se muodossa `%2B`. Swaggerissa voit kirjoittaa kenttään suoraan `+02:00`.
+- Käytä ISO 8601 -muotoa, esimerkiksi `2026-03-01T10:00:00Z`. Sekunnin perään voi lisätä pisteen ja 1–6 numeroa. Myös poikkeama UTC-ajasta, kuten `+02:00`, kelpaa Z:n sijaan. Anna kukin kyselyparametri vain kerran. Esimerkiksi `Z` tarkoittaa UTC-aikaa. Jos käytät plusmerkkiä suoraan URL-osoitteessa, koodaa se muodossa `%2B`. Swaggerissa voit kirjoittaa kenttään suoraan `+02:00`.
 - Kokeile tarkkaa aikahakua kopioimalla yhden tallennetun mittauksen `aika` sekä alku- että loppukenttään ennen mittauksen poistamista.
 
 ```http
@@ -159,7 +159,6 @@ Suorita asennuksen jälkeen projektikansiossa. Palvelimen ei tarvitse olla käyn
 ```
 
 Suunnittelu, rajaukset, testien tulkinta sekä tekoälyn käyttö kuvataan tiedostossa [raportti.md](raportti.md). Kehitysvaiheet näkyvät komennolla `git log --oneline`, jos Git on asennettu.
-
 
 Testien pitäisi päättyä tulokseen `OK` (27 testiä). Testit käyttävät FastAPIn TestClientiä ja Pythonin unittest-kirjastoa. Ne eivät tarvitse Swaggerin verkkotiedostoja.
 
