@@ -1,7 +1,14 @@
-from fastapi import APIRouter, HTTPException
+"""Anturien rekisteröinti, mittaushaku ja lohkonäkymä."""
+
+# APIRouter kokoaa reitit main.py:n include_router-kutsua varten.
+# database.py tarjoaa yhteyden ja models.py määrittää viestien kentät.
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query
 
 from database import hae_anturi, yhteys
 from models import (
+    ANTURIA_EI_LOYDY,
     Anturi,
     AnturinTiedot,
     Lohko,
@@ -12,7 +19,7 @@ from models import (
     UusiAnturi,
     Virhe,
 )
-from rajaus import Aikavali
+from rajaus import Aikavali, vain_parametrit
 
 # main.py liittää tämän reitittimen sovellukseen. tags ryhmittelee toiminnot Swaggerissa.
 router = APIRouter(tags=["Anturit ja lohkot"])
@@ -22,12 +29,14 @@ router = APIRouter(tags=["Anturit ja lohkot"])
 # koska tietokanta lisää myös tilan.
 @router.post(
     "/anturit",
+    dependencies=[vain_parametrit()],
     status_code=201,
     response_model=Anturi,
     responses={409: {"model": Virhe, "description": "Tunnus on jo käytössä."}},
     summary="Lisää normaalitilassa oleva anturi",
 )
 def lisaa_anturi(anturi: UusiAnturi):
+    """Anna laitteen oma tunnus ja lohko. Sama tunnus voi kuulua vain yhdelle laitteelle."""
     with yhteys(kirjoitus=True) as db:
         # ON CONFLICT jättää olemassa olevan rivin rauhaan. Yksi SQL-lause hoitaa lisäyksen ja
         # päällekkäisen tunnuksen tarkistuksen.
@@ -44,11 +53,17 @@ def lisaa_anturi(anturi: UusiAnturi):
 
 
 @router.get(
-    "/anturit", response_model=list[Anturi], summary="Listaa anturit tai suodata nykytilan mukaan"
+    "/anturit",
+    response_model=list[Anturi],
+    dependencies=[vain_parametrit("tila")],
+    summary="Listaa anturit tai suodata nykytilan mukaan",
 )
 # tila puuttuu polusta, joten FastAPI lukee sen kyselyparametrista, esimerkiksi
 # /anturit?tila=virhe. Suodatus tehdään suoraan tietokannassa.
-def listaa_anturit(tila: Tila | None = None):
+def listaa_anturit(
+    tila: Annotated[Tila | None, Query(description="Rajaa nykytilan perusteella.")] = None,
+):
+    """Palauttaa anturit tunnusjärjestyksessä ilman mittauksia. Tyhjä tulos on []."""
     with yhteys() as db:
         if tila is None:
             rivit = db.execute("SELECT * FROM anturit ORDER BY id")
@@ -60,7 +75,11 @@ def listaa_anturit(tila: Tila | None = None):
 
 
 @router.get(
-    "/anturit/{anturi_id}", response_model=AnturinTiedot, summary="Hae anturi mittauksineen"
+    "/anturit/{anturi_id}",
+    response_model=AnturinTiedot,
+    responses=ANTURIA_EI_LOYDY,
+    dependencies=[vain_parametrit("alku", "loppu")],
+    summary="Hae anturi mittauksineen",
 )
 # Tunnus saadaan polusta. Aikavali tulee rajaus.py:n riippuvuudesta, joka tarkistaa kyselyn
 # rajat ennen tätä funktiota.
@@ -97,11 +116,16 @@ def anturin_tiedot(anturi_id: Tunnus, vali: Aikavali):
 
 
 @router.put(
-    "/anturit/{anturi_id}/lohko", response_model=Anturi, summary="Siirrä anturi toiseen lohkoon"
+    "/anturit/{anturi_id}/lohko",
+    response_model=Anturi,
+    responses=ANTURIA_EI_LOYDY,
+    dependencies=[vain_parametrit()],
+    summary="Siirrä anturi toiseen lohkoon",
 )
 # Vain sijaintikenttä muuttuu. Mittaukset pysyvät samalla anturilla viiteavaimen ansiosta. Lopun
 # haku antaa 404:n, jos tunnusta ei löydy.
 def vaihda_lohko(anturi_id: Tunnus, tiedot: LohkonVaihto):
+    """Korvaa nykyisen lohkon. Aiemmat mittaukset säilyvät anturilla."""
     with yhteys(kirjoitus=True) as db:
         db.execute("UPDATE anturit SET lohko = ? WHERE id = ?", (tiedot.lohko, anturi_id))
         return hae_anturi(db, anturi_id)
@@ -110,6 +134,7 @@ def vaihda_lohko(anturi_id: Tunnus, tiedot: LohkonVaihto):
 @router.get(
     "/lohkot/{lohko}/anturit",
     response_model=list[LohkonAnturi],
+    dependencies=[vain_parametrit()],
     summary="Hae lohkon anturit ja niiden uusimmat mittaukset",
 )
 # a on anturit-taulun ja m mittaukset-taulun lyhenne. Alikysely valitsee juuri käsiteltävän

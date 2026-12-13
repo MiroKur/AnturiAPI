@@ -1,15 +1,37 @@
 """Rajapinnan JSON-mallit ja yhteiset kenttien rajoitukset."""
 
+# Literal rajaa sallitut tilat. Pydanticin Field kertoo samat rajat sekä
+# FastAPIn tekemälle tarkistukselle että OpenAPI-kuvaukselle.
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+
+
+def tarkista_tunnus(arvo: object) -> object:
+    """Polku ja hakuehdot tulevat tekstinä. Esimerkiksi 1.0 ei ole tunniste."""
+    # JSON-lukuihin sovelletaan erikseen Syote-mallin tiukkoja tyyppisääntöjä.
+    if isinstance(arvo, str) and not (arvo.isascii() and arvo.isdecimal()):
+        raise ValueError("Anna kokonaislukutunnus.")
+    return arvo
+
 
 # Annotated liittää kokonaislukuun tarkistusohjeet. Tunnus on positiivinen ja mahtuu SQLiten
 # etumerkilliseen 64-bittiseen kokonaislukuun.
-Tunnus = Annotated[int, Field(gt=0, le=2**63 - 1)]
+Tunnus = Annotated[
+    int,
+    Field(gt=0, le=2**63 - 1, description="Positiivinen kokonaislukutunnus."),
+    BeforeValidator(tarkista_tunnus),
+]
 # Sama sääntö tarkistaa sekä polun lohkotunnuksen että JSON-kentän. Ankkurit rajaavat
 # tarkistuksen koko merkkijonoon.
-Lohko = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,32}$", examples=["A13_13"])]
+Lohko = Annotated[
+    str,
+    Field(
+        pattern=r"^[a-zA-Z0-9_-]{1,32}$",
+        examples=["A13_13"],
+        description="Lohkon tunnus, 1–32 merkkiä. Kirjainkoko vaikuttaa hakuun.",
+    ),
+]
 # Literal sallii täsmälleen nämä arvot. Kirjoitusvirhe ei voi synnyttää kolmatta tilaa.
 Tila = Literal["normaali", "virhe"]
 
@@ -35,13 +57,13 @@ class LohkonVaihto(Syote):
 
 # Hallintareitillä kumpikin tila on mahdollinen, joten myös palautus onnistuu.
 class TilanVaihto(Syote):
-    tila: Tila
+    tila: Tila = Field(examples=["normaali"])
 
 
 # Laitteen omalla reitillä hyväksytään vain virhe. Tämä rajaa viestin sisällön, mutta ei
 # tunnista lähettäjää.
 class Virheilmoitus(Syote):
-    tila: Literal["virhe"]
+    tila: Literal["virhe"] = Field(examples=["virhe"])
 
 
 # Laite lähettää vain lämpötilan. Tunnus on URL-polussa ja palvelin lisää aikaleiman. Alaraja on
@@ -108,4 +130,9 @@ class Tilamuutos(BaseModel):
 
 # detail vastaa sekä HTTPException-virheitä että main.py:n omia JSON-vastauksia.
 class Virhe(BaseModel):
-    detail: str
+    detail: str = Field(description="Virheen syy selkokielellä.")
+
+
+# Vain reitit, joilla haetaan olemassa olevaa anturia, tarvitsevat tämän
+# OpenAPI-kuvauksen. Varsinaisen poikkeuksen nostaa database.hae_anturi.
+ANTURIA_EI_LOYDY = {404: {"model": Virhe, "description": "Anturia ei löytynyt."}}

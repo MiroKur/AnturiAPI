@@ -1,5 +1,7 @@
 """SQLite-yhteys, tietokannan alustus ja yhteiset haut."""
 
+# sqlite3 sisältyy Pythoniin. contextmanager muuttaa yield-funktion
+# with-lohkossa käytettäväksi. Path muodostaa käyttöjärjestelmään sopivan polun.
 import sqlite3
 from contextlib import contextmanager
 from datetime import UTC, datetime
@@ -15,7 +17,7 @@ TIETOKANTA = Path(__file__).with_name("anturit.sqlite3")
 # Reitissä kirjoitettu with yhteys(...) as db kutsuu tätä funktiota. Tähti pakottaa nimeämään
 # kirjoitus-valinnan, jotta kutsusta näkee, muuttaako reitti tietoja.
 @contextmanager
-def yhteys(*, kirjoitus=False):
+def yhteys(*, kirjoitus: bool = False):
     # Oma yhteys kutakin käsittelyä varten. Lukon vapautumista odotetaan korkeintaan viisi
     # sekuntia ennen virhettä.
     db = sqlite3.connect(TIETOKANTA, timeout=5)
@@ -41,7 +43,7 @@ def yhteys(*, kirjoitus=False):
 
 # main.lifespan kutsuu alustusta joka käynnistyksellä. IF NOT EXISTS säilyttää aiemmat rivit,
 # mutta olemassa olevan taulun rakenteen muuttaminen vaatisi erillisen muutoksen.
-def alusta():
+def alusta() -> None:
     with yhteys(kirjoitus=True) as db:
         # Anturin tunnus tulee laitteelta. Oletustila asetetaan tietokannassa, jotta uusi anturi
         # alkaa aina normaalitilasta.
@@ -86,7 +88,9 @@ def alusta():
 
 # Yhteys saadaan kutsujalta, jotta luku kuuluu samaan transaktioon mahdollisen päivityksen
 # kanssa. Sama puuttuvan tunnuksen tarkistus palvelee useita reittejä.
-def hae_anturi(db, anturi_id: int) -> dict:
+def hae_anturi(db: sqlite3.Connection, anturi_id: int) -> dict:
+    # Reitit antavat tunnuksen polusta tai juuri lisätystä anturista.
+    # WHERE vertaa pääavainta arvoon, jota ei tulkita SQL-koodiksi.
     # Kysymysmerkki on arvon paikkamerkki. Pilkku tekee lausekkeesta (anturi_id,) yhden alkion
     # tuplen. fetchone riittää, koska pääavain on yksilöllinen.
     rivi = db.execute("SELECT * FROM anturit WHERE id = ?", (anturi_id,)).fetchone()

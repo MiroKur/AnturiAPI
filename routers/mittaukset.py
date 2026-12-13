@@ -1,11 +1,16 @@
+"""Mittauksen vastaanotto ja yksittäisen tuloksen poistaminen."""
+
+# APIRouter kokoaa reitit main.py:n include_router-kutsua varten.
+# database.py tarjoaa yhteyden ja models.py määrittää viestien kentät.
 from fastapi import APIRouter, HTTPException
 
 from database import aikaleima, hae_anturi, yhteys
-from models import Mittaus, Tunnus, UusiMittaus, Virhe
+from models import ANTURIA_EI_LOYDY, Mittaus, Tunnus, UusiMittaus, Virhe
+from rajaus import vain_parametrit
 
 # Tämän reitittimen kaksi operaatiota muuttavat mittaustaulua. Lukuhaut kuuluvat anturin ja
 # lohkon näkymiin tiedostossa anturit.py.
-router = APIRouter(tags=["Mittaukset"])
+router = APIRouter(tags=["Mittaukset"], dependencies=[vain_parametrit()])
 
 
 # POST luo joka kerta uuden rivin, vaikka arvo olisi sama. status_code koskee onnistumista ja
@@ -14,7 +19,8 @@ router = APIRouter(tags=["Mittaukset"])
     "/anturit/{anturi_id}/mittaukset",
     status_code=201,
     response_model=Mittaus,
-    responses={409: {"model": Virhe, "description": "Anturi on virhetilassa."}},
+    # ** tuo yhteisen 404-kuvauksen mukaan tämän reitin 409-virheen rinnalle.
+    responses={**ANTURIA_EI_LOYDY, 409: {"model": Virhe, "description": "Anturi on virhetilassa."}},
     summary="Tallenna lämpötilamittaus",
 )
 # Esimerkiksi polusta /anturit/32/mittaukset saadaan anturi_id=32. JSON-rungosta rakennetaan
@@ -49,7 +55,12 @@ def lisaa_mittaus(anturi_id: Tunnus, mittaus: UusiMittaus):
 
 
 # Mittaus-ID on koko taulussa yksilöllinen. Erillistä anturin tunnusta ei tarvita.
-@router.delete("/mittaukset/{mittaus_id}", response_model=Mittaus, summary="Poista yksi mittaus")
+@router.delete(
+    "/mittaukset/{mittaus_id}",
+    response_model=Mittaus,
+    summary="Poista yksi mittaus",
+    responses={404: {"model": Virhe, "description": "Mittausta ei löytynyt."}},
+)
 def poista_mittaus(mittaus_id: Tunnus):
     """Palauttaa poistetun mittauksen tiedot."""
     with yhteys(kirjoitus=True) as db:

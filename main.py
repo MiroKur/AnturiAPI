@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 
 import database
 from models import Virhe
+
 # Kukin moduuli kokoaa yhden aihealueen reitit. Pelkkä import ei vielä liitä niitä sovellukseen.
 from routers import anturit, mittaukset, tilat
 
@@ -32,25 +33,54 @@ async def lifespan(app: FastAPI):
 # FastAPI voi hylätä pyynnön jo ennen reittifunktion suoritusta. Tämä käsittelijä muotoilee myös
 # nuo virheet yhtenäiseksi JSON-vastaukseksi.
 async def syotevirhe(request: Request, virhe: RequestValidationError):
-    # Palauta kenttä ja selite, älä koko virheellistä syötettä.
+    # Muotoillaan tutut kentät suomeksi. Tuntemattoman kentän nimikin on
+    # käyttäjän syötettä, joten sitä tai syötettyä arvoa ei toisteta.
+    ohjeet = {
+        "id": "Anna positiivinen kokonaislukutunnus.",
+        "anturi_id": "Anna positiivinen anturitunnus kokonaislukuna.",
+        "mittaus_id": "Anna positiivinen mittaustunnus kokonaislukuna.",
+        "lohko": "Käytä 1–32 merkkiä joukosta A–Z, a–z, 0–9, _ ja -.",
+        "tila": "Sallitut tilat ovat normaali ja virhe.",
+        "lampotila": "Anna lämpötila lukuna enintään yhdellä desimaalilla. Alaraja on −273,1 °C.",
+        "alku": "Anna aikavyöhykkeellinen aika, esim. 2026-03-01T10:00:00Z.",
+        "loppu": "Anna aikavyöhykkeellinen aika, esim. 2026-03-01T12:00:00Z.",
+    }
     tiedot = []
     for kohta in virhe.errors():
-        # loc kertoo virheen sijainnin. Esimerkiksi ('body', 'lampotila') muuttuu luettavaksi
-        # tekstiksi body.lampotila.
-        kentta = ".".join(str(osa) for osa in kohta["loc"])
-        tiedot.append(f"{kentta}: {kohta['msg']}")
+        # loc on esimerkiksi ('body', 'lampotila'). Sen viimeinen osa
+        # kertoo, minkä kentän ohje auttaa korjaamaan pyynnön.
+        sijainti = kohta["loc"]
+        kentta = sijainti[-1] if sijainti else None
+        if kohta["type"] == "extra_forbidden":
+            tiedot.append("JSON sisältää ylimääräisen kentän.")
+        elif kentta == "tila" and request.url.path.endswith("/virheet"):
+            tiedot.append("Anturin oma ilmoitus sallii vain tilan virhe.")
+        elif kentta in ohjeet:
+            tiedot.append(f"{kentta}: {ohjeet[kentta]}")
+        else:
+            tiedot.append("Tarkista pyynnön JSON-rakenne ja pakolliset kentät.")
     return JSONResponse(status_code=422, content={"detail": " | ".join(tiedot)})
 
 
 # Yhteys on tässä vaiheessa jo purkanut epäonnistuneen transaktion. Tekninen syy tallentuu
 # palvelimen lokiin, asiakkaalle riittää yleinen kuvaus.
 async def tietokantavirhe(request: Request, virhe: sqlite3.DatabaseError):
-    logging.exception("Tietokantavirhe")
+    logging.getLogger(__name__).exception("Tietokantavirhe")
     # Esimerkiksi lukittu tietokanta voi vapautua myöhemmin. Muut tietokantavirheet käsitellään
     # palvelimen sisäisinä virheinä.
-    if isinstance(virhe, sqlite3.OperationalError):
+    # Myös esimerkiksi väärä SQL-lause on OperationalError. Sen SQLITE_ERROR
+    # on ohjelmavirhe (500). Yhteyden tai lukon ongelmaa voi yrittää myöhemmin.
+    koodi = getattr(virhe, "sqlite_errorname", "")
+    if isinstance(virhe, sqlite3.OperationalError) and (
+        not koodi or koodi.startswith(("SQLITE_BUSY", "SQLITE_LOCKED", "SQLITE_CANTOPEN"))
+    ):
         return JSONResponse(status_code=503, content={"detail": "Tietokanta ei ole käytettävissä."})
     return JSONResponse(status_code=500, content={"detail": "Tietokantatoiminto epäonnistui."})
+
+
+async def sisainen_virhe(request: Request, virhe: Exception):
+    """Pidä myös odottamattoman virheen vastaus JSONina. Palvelin lokittaa syyn."""
+    return JSONResponse(status_code=500, content={"detail": "Palvelimen sisäinen virhe."})
 
 
 def sallitut_originit() -> list[str]:
@@ -94,9 +124,8 @@ def luo_sovellus() -> FastAPI:
         ),
         lifespan=lifespan,
         responses={
-            404: {"model": Virhe, "description": "Anturia tai mittausta ei löytynyt."},
             422: {"model": Virhe, "description": "Virheellinen syöte."},
-            500: {"model": Virhe, "description": "Tietokantatoiminto epäonnistui."},
+            500: {"model": Virhe, "description": "Palvelimen sisäinen virhe."},
             503: {"model": Virhe, "description": "Tietokanta ei ole käytettävissä."},
         },
     )
@@ -108,6 +137,7 @@ def luo_sovellus() -> FastAPI:
     # FastAPI välittää käsittelijöille pyynnön ja nostetun poikkeuksen.
     app.add_exception_handler(RequestValidationError, syotevirhe)
     app.add_exception_handler(sqlite3.DatabaseError, tietokantavirhe)
+    app.add_exception_handler(Exception, sisainen_virhe)
 
     # Selaimen OPTIONS-esikyselyn hoitaa väliohjelmisto. Listaan kuuluvat
     # ainoastaan varsinaiset API-metodit. Swagger käyttää samaa originia.

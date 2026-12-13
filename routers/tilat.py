@@ -1,12 +1,18 @@
-from fastapi import APIRouter
+"""Anturin ilmoitus, hallinnan tilanvaihto ja historian lukeminen."""
+
+# APIRouter kokoaa reitit main.py:n include_router-kutsua varten.
+# database.py tarjoaa yhteyden ja models.py määrittää viestien kentät.
+from typing import Annotated
+
+from fastapi import APIRouter, Query
 
 from database import aikaleima, hae_anturi, yhteys
-from models import Anturi, Tila, Tilamuutos, TilanVaihto, Tunnus, Virheilmoitus
-from rajaus import Aikavali
+from models import ANTURIA_EI_LOYDY, Anturi, Tila, Tilamuutos, TilanVaihto, Tunnus, Virheilmoitus
+from rajaus import Aikavali, vain_parametrit
 
 # Reititin tarjoaa erilliset polut laitteen ilmoitukselle, hallinnalle ja tapahtumien
 # lukemiselle.
-router = APIRouter(tags=["Tilat ja virheet"])
+router = APIRouter(tags=["Tilat ja virheet"], responses=ANTURIA_EI_LOYDY)
 
 
 # Tällä apufunktiolla ei ole reittikoristetta. Sekä POST että PUT kutsuvat sitä, jotta
@@ -37,6 +43,7 @@ def aseta_tila(anturi_id: int, uusi_tila: Tila):
 @router.post(
     "/anturit/{anturi_id}/virheet",
     response_model=Anturi,
+    dependencies=[vain_parametrit()],
     summary="Ilmoita anturin havaitsema virhe",
 )
 # Virheilmoitus sallii ainoastaan arvon virhe. Laitteen lähettämä normaali hylätään ennen
@@ -46,7 +53,12 @@ def ilmoita_virhe(anturi_id: Tunnus, ilmoitus: Virheilmoitus):
     return aseta_tila(anturi_id, ilmoitus.tila)
 
 
-@router.put("/anturit/{anturi_id}/tila", response_model=Anturi, summary="Aseta tila hallinnasta")
+@router.put(
+    "/anturit/{anturi_id}/tila",
+    response_model=Anturi,
+    dependencies=[vain_parametrit()],
+    summary="Aseta tila hallinnasta",
+)
 # Hallinnan TilanVaihto sallii myös normaalitilan. Reittien jako ei yksinään rajaa sitä, kuka
 # voi kutsua hallintaa.
 def vaihda_tila(anturi_id: Tunnus, tiedot: TilanVaihto):
@@ -56,12 +68,14 @@ def vaihda_tila(anturi_id: Tunnus, tiedot: TilanVaihto):
 
 @router.get(
     "/anturit/{anturi_id}/tilamuutokset",
+    dependencies=[vain_parametrit()],
     response_model=list[Tilamuutos],
     summary="Listaa anturin tilamuutokset vanhimmasta alkaen",
 )
 # Anturin olemassaolo tarkistetaan ennen historian lukua. ORDER BY ilman DESC-määrettä kertoo
 # tapahtumat vanhimmasta uusimpaan.
 def tilamuutokset(anturi_id: Tunnus):
+    """Näyttää siirtymät molempiin suuntiin. Alkuperäinen normaalitila ei ole muutos."""
     with yhteys() as db:
         hae_anturi(db, anturi_id)
         rivit = db.execute(
@@ -76,12 +90,16 @@ def tilamuutokset(anturi_id: Tunnus):
 
 @router.get(
     "/virheet",
+    dependencies=[vain_parametrit("alku", "loppu", "anturi_id")],
     response_model=list[Tilamuutos],
     summary="Hae virheiden alkamishetket graafia varten",
 )
 # Graafi tarvitsee vikojen alut, myös jo korjatut viat. Siksi haku käyttää tilamuutoksia eikä
 # anturit-taulun nykytilaa.
-def virheet(vali: Aikavali, anturi_id: Tunnus | None = None):
+def virheet(
+    vali: Aikavali,
+    anturi_id: Annotated[Tunnus | None, Query(description="Rajaa yhden anturin vikoihin.")] = None,
+):
     """Yksi piste kutakin virhetilaan siirtymistä kohti aikajärjestyksessä.
     Palautumiset eivät sisälly tulokseen. Aikavälin päätepisteet ovat mukana."""
     with yhteys() as db:
