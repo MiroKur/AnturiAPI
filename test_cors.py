@@ -30,11 +30,14 @@ class CorsTestit(unittest.TestCase):
 
     def esikysely(self, api, metodi="POST", otsikko="Content-Type"):
         # Näin selain kysyy palvelimelta luvan ennen JSON-pyyntöä.
-        return api.options("/anturit", headers={
-            "Origin": self.origin,
-            "Access-Control-Request-Method": metodi,
-            "Access-Control-Request-Headers": otsikko,
-        })
+        return api.options(
+            "/anturit",
+            headers={
+                "Origin": self.origin,
+                "Access-Control-Request-Method": metodi,
+                "Access-Control-Request-Headers": otsikko,
+            },
+        )
 
     def test_sallittu_origin(self):
         api = self.asiakas(self.asetus)

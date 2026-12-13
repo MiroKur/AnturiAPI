@@ -1,5 +1,7 @@
 """Jokainen testi saa oman tyhjän SQLite-tiedoston."""
 
+# unittest tekee vertailut, patch korvaa vain testin ajaksi valitun
+# toiminnon ja ThreadPoolExecutor jäljittelee useita samanaikaisia lähettäjiä.
 import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -169,9 +171,11 @@ class AnturiTestit(unittest.TestCase):
     # Korvataan yhteyden avaus tarkoituksella virheellä. Näin 503 voidaan testata rikkomatta
     # oikeaa tietokantaa.
     def test_tietokanta_ei_ole_kaytettavissa(self):
-        with patch("database.sqlite3.connect", side_effect=sqlite3.OperationalError("testivirhe")):
-            with self.assertLogs(level="ERROR"):
-                vastaus = self.api.get("/anturit")
+        with (
+            patch("database.sqlite3.connect", side_effect=sqlite3.OperationalError("testivirhe")),
+            self.assertLogs(level="ERROR"),
+        ):
+            vastaus = self.api.get("/anturit")
         self.assertEqual(vastaus.status_code, 503)
         self.assertIsInstance(vastaus.json()["detail"], str)
 
@@ -203,7 +207,12 @@ class AnturiTestit(unittest.TestCase):
     # pyyhkiä aiempia tuloksia.
     def test_tietojen_sailyminen(self):
         mittaus = self.mittaa(21.3)
+        self.api.post("/anturit/32/virheet", json={"tila": "virhe"})
+        historia = self.api.get("/virheet").json()
+        self.assertEqual(len(historia), 1)
         with TestClient(app) as toinen:
+            self.assertEqual(toinen.get("/anturit/32").json()["tila"], "virhe")
+            self.assertEqual(toinen.get("/virheet").json(), historia)
             self.assertEqual(toinen.get("/anturit/32").json()["mittaukset"], [mittaus])
 
     # Tarkistetaan Swagger-sivun lisäksi OpenAPI-kuvaus. Pelkkä sivun avautuminen ei vielä
@@ -211,9 +220,125 @@ class AnturiTestit(unittest.TestCase):
     def test_dokumentaatio(self):
         self.assertIn("SwaggerUIBundle", self.api.get("/docs").text)
         polut = self.api.get("/openapi.json").json()["paths"]
+        self.assertEqual(sum(len(metodit) for metodit in polut.values()), 11)
         for metodit in polut.values():
             for metodi, tiedot in metodit.items():
+                self.assertTrue(tiedot["summary"])
+                self.assertTrue(tiedot["description"])
+                for parametri in tiedot.get("parameters", []):
+                    self.assertTrue(parametri["description"])
+                self.assertTrue({"422", "500", "503"} <= tiedot["responses"].keys())
                 if metodi in ("post", "put"):
                     self.assertIn("schema", tiedot["requestBody"]["content"]["application/json"])
                 for vastaus in tiedot["responses"].values():
                     self.assertIn("schema", vastaus["content"]["application/json"])
+
+    # Jokainen kirjoitusreitti sallii vain sille tarkoitetut kentät.
+    # Hylättyjä arvoja tai ylimääräisten kenttien nimiä ei heijasteta asiakkaalle.
+    def test_ylimaaraiset_kentat(self):
+        for metodi, polku, runko in [
+            ("POST", "/anturit", {"id": 33, "lohko": "A", "tila": "virhe"}),
+            ("PUT", "/anturit/32/tila", {"tila": "virhe", "lohko": "B"}),
+            ("PUT", "/anturit/32/lohko", {"lohko": "C", "id": 3}),
+            ("POST", "/anturit/32/virheet", {"tila": "virhe", "syy": "salainen"}),
+            ("POST", "/anturit/32/mittaukset", {"lampotila": 0, "aika": "salainen"}),
+        ]:
+            with self.subTest(polku=polku):
+                vastaus = self.api.request(metodi, polku, json=runko)
+                self.assertEqual(vastaus.status_code, 422)
+                self.assertEqual(vastaus.json(), {"detail": "JSON sisältää ylimääräisen kentän."})
+        self.assertEqual(self.api.get("/anturit").json(), [{**self.anturi, "tila": "normaali"}])
+        self.assertEqual(self.mittaukset(), [])
+        self.assertEqual(self.api.get("/virheet").json(), [])
+
+    # Query- ja polkuarvot ovat aluksi merkkijonoja. Virheellinen suodatin
+    # ei saa vahingossa laajentaa hakua tai palauttaa eri anturin tietoja.
+    def test_polku_ja_kysely(self):
+        for polku in [
+            "/anturit/1.0",
+            "/anturit/0",
+            "/anturit/9223372036854775808",
+            "/lohkot/A%20B/anturit",
+            "/anturit?tila=vika",
+            "/anturit?tila=virhe&tila=normaali",
+            "/anturit/32?alk=2026",
+            "/virheet?anturi_id=32&anturi_id=1",
+            "/virheet?anturi_id=32.0",
+            "/anturit/32/tilamuutokset?raja=10",
+        ]:
+            with self.subTest(polku=polku):
+                self.assertEqual(self.api.get(polku).status_code, 422)
+
+    def test_ajan_muoto_ja_rajat(self):
+        # Unix-aika, mahdoton päiväys, liika tarkkuus sekä vuodenvaihteen
+        # UTC-ylivuoto pitää hylätä molemmissa aikahauissa.
+        for aika in [
+            "123",
+            "2026-02-29T00:00:00Z",
+            "2026-01-01T10:00:00.1234567Z",
+            "0001-01-01T00:00:00+02:00",
+            "9999-12-31T23:59:59-01:00",
+        ]:
+            for polku in ["/virheet", "/anturit/32"]:
+                with self.subTest(aika=aika, polku=polku):
+                    vastaus = self.api.get(polku, params={"alku": aika})
+                    self.assertEqual(vastaus.status_code, 422)
+
+    def test_virheellinen_json_ja_tila(self):
+        # Lähetetään rikkinäinen JSON suoraan tavuina, koska json-parametri
+        # muodostaisi automaattisesti kelvollisen viestin.
+        vastaus = self.api.post(
+            "/anturit", content=b'{"id":', headers={"Content-Type": "application/json"}
+        )
+        self.assertEqual(vastaus.status_code, 422)
+        self.assertIn("JSON", vastaus.json()["detail"])
+        tila = self.api.put("/anturit/32/tila", json={"tila": "huolto"})
+        self.assertEqual(tila.status_code, 422)
+        self.assertIn("Sallitut tilat", tila.json()["detail"])
+        self.assertEqual(self.api.get("/anturit/32/tilamuutokset").json(), [])
+
+    def test_uusi_vika_palautuksen_jalkeen(self):
+        # Saman ilmoituksen uusinta ja uusi vika erotetaan palautuksen avulla.
+        for _ in range(2):
+            for tila in ["virhe", "virhe", "normaali", "normaali"]:
+                vastaus = self.api.put("/anturit/32/tila", json={"tila": tila})
+                self.assertEqual(vastaus.json()["tila"], tila)
+        historia = self.api.get("/anturit/32/tilamuutokset").json()
+        self.assertEqual(len(historia), 4)
+        self.assertEqual(self.api.get("/virheet").json(), historia[::2])
+        self.assertEqual(self.api.get("/anturit?tila=virhe").json(), [])
+        hetki = historia[2]["aika"]
+        self.assertTrue(hetki.endswith("Z"))
+        rajat = {"anturi_id": 32, "alku": hetki, "loppu": hetki}
+        self.assertEqual(self.api.get("/virheet", params=rajat).json(), [historia[2]])
+
+    def test_sama_aika_ja_poistettu_tunnus(self):
+        # Pakotetaan tasatilanne. Molempien hakujen pitää valita suurempi id.
+        with patch("routers.mittaukset.aikaleima", return_value="2026-03-01T10:00:00.000000+00:00"):
+            vanha = self.mittaa(2)
+            uusi = self.mittaa(2)
+        self.assertEqual(self.mittaukset(), [uusi, vanha])
+        lohko = self.api.get("/lohkot/A13_13/anturit").json()
+        self.assertEqual(lohko[0]["viimeisin_mittaus"], uusi)
+        self.api.delete(f"/mittaukset/{uusi['id']}")
+        self.assertGreater(self.mittaa(3)["id"], uusi["id"])
+
+    def test_viiteavaimet(self):
+        # Ohitetaan reitin 404-tarkistus, jotta nähdään, torjuuko myös
+        # tietokanta itsenäisesti viittauksen puuttuvaan laitteeseen.
+        with self.assertRaises(sqlite3.IntegrityError), database.yhteys(kirjoitus=True) as db:
+            db.execute(
+                "INSERT INTO mittaukset (anturi_id, lampotila, aika) VALUES (?, ?, ?)",
+                (999, 1, database.aikaleima()),
+            )
+
+    def test_sisainen_virhe(self):
+        # TestClient välittää normaalisti ohjelmavirheen testille. Tässä
+        # halutaan tarkastaa sen sijaan asiakkaalle lähtevä 500-vastaus.
+        with (
+            TestClient(app, raise_server_exceptions=False) as api,
+            patch("routers.anturit.hae_anturi", side_effect=RuntimeError("/salainen/polku")),
+        ):
+            vastaus = api.get("/anturit/32")
+        self.assertEqual(vastaus.status_code, 500)
+        self.assertEqual(vastaus.json(), {"detail": "Palvelimen sisäinen virhe."})
