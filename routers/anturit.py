@@ -14,9 +14,12 @@ from models import (
 )
 from rajaus import Aikavali
 
+# main.py liittää tämän reitittimen sovellukseen. tags ryhmittelee toiminnot Swaggerissa.
 router = APIRouter(tags=["Anturit ja lohkot"])
 
 
+# FastAPI rakentaa JSONista UusiAnturi-olion. Vastauksessa käytetään laajempaa Anturi-mallia,
+# koska tietokanta lisää myös tilan.
 @router.post(
     "/anturit",
     status_code=201,
@@ -26,35 +29,50 @@ router = APIRouter(tags=["Anturit ja lohkot"])
 )
 def lisaa_anturi(anturi: UusiAnturi):
     with yhteys(kirjoitus=True) as db:
+        # ON CONFLICT jättää olemassa olevan rivin rauhaan. Yksi SQL-lause hoitaa lisäyksen ja
+        # päällekkäisen tunnuksen tarkistuksen.
         tulos = db.execute(
             "INSERT INTO anturit (id, lohko) VALUES (?, ?) ON CONFLICT(id) DO NOTHING",
             (anturi.id, anturi.lohko),
         )
+        # Nolla muuttunutta riviä tarkoittaa varattua tunnusta. HTTPException keskeyttää
+        # funktion, jolloin onnistumisvastausta 201 ei lähetetä.
         if tulos.rowcount == 0:
             raise HTTPException(409, "Anturin tunnus on jo käytössä.")
+        # Luetaan myös tietokannan asettama oletustila samalla yhteydellä ennen vahvistusta.
         return hae_anturi(db, anturi.id)
 
 
 @router.get(
     "/anturit", response_model=list[Anturi], summary="Listaa anturit tai suodata nykytilan mukaan"
 )
+# tila puuttuu polusta, joten FastAPI lukee sen kyselyparametrista, esimerkiksi
+# /anturit?tila=virhe. Suodatus tehdään suoraan tietokannassa.
 def listaa_anturit(tila: Tila | None = None):
     with yhteys() as db:
         if tila is None:
             rivit = db.execute("SELECT * FROM anturit ORDER BY id")
         else:
             rivit = db.execute("SELECT * FROM anturit WHERE tila = ? ORDER BY id", (tila,))
+        # Muunnetaan rivit sanakirjoiksi yhteyden ollessa auki. Jos rivejä ei ole, vastaukseksi
+        # tulee tyhjä lista.
         return [dict(rivi) for rivi in rivit]
 
 
 @router.get(
     "/anturit/{anturi_id}", response_model=AnturinTiedot, summary="Hae anturi mittauksineen"
 )
+# Tunnus saadaan polusta. Aikavali tulee rajaus.py:n riippuvuudesta, joka tarkistaa kyselyn
+# rajat ennen tätä funktiota.
 def anturin_tiedot(anturi_id: Tunnus, vali: Aikavali):
     """Ilman aikarajoja palautetaan 10 uusinta mittausta. Yksikin raja poistaa
     lukumäärärajan. Molemmat päätepisteet ovat mukana. Uusin mittaus tulee ensin."""
     with yhteys() as db:
+        # Samalla tarkistetaan, onko anturia olemassa. Tuntematon anturi saa 404:n, mutta
+        # tunnettu voi palauttaa tyhjän mittauslistan.
         anturi = hae_anturi(db, anturi_id)
+        # DESC tuo uusimman ensin. Jos aikaleimat ovat samat, ratkaisee suurempi mittaustunnus.
+        # LIMIT rajoittaa jo tietokannasta luettavat rivit.
         if vali is None:
             rivit = db.execute(
                 """
@@ -69,8 +87,11 @@ def anturin_tiedot(anturi_id: Tunnus, vali: Aikavali):
                 SELECT * FROM mittaukset WHERE anturi_id = ? AND aika BETWEEN ? AND ?
                 ORDER BY aika DESC, id DESC
             """,
+                # Tähti purkaa rajaparin. SQL:n kolmeen paikkamerkkiin tulevat tunnus, alku ja
+                # loppu. BETWEEN ottaa mukaan myös rajalla olevan mittauksen.
                 (anturi_id, *vali),
             )
+        # Yhdistetään kahden taulun tulokset yhteen AnturinTiedot-vastaukseen.
         anturi["mittaukset"] = [dict(rivi) for rivi in rivit]
         return anturi
 
@@ -78,6 +99,8 @@ def anturin_tiedot(anturi_id: Tunnus, vali: Aikavali):
 @router.put(
     "/anturit/{anturi_id}/lohko", response_model=Anturi, summary="Siirrä anturi toiseen lohkoon"
 )
+# Vain sijaintikenttä muuttuu. Mittaukset pysyvät samalla anturilla viiteavaimen ansiosta. Lopun
+# haku antaa 404:n, jos tunnusta ei löydy.
 def vaihda_lohko(anturi_id: Tunnus, tiedot: LohkonVaihto):
     with yhteys(kirjoitus=True) as db:
         db.execute("UPDATE anturit SET lohko = ? WHERE id = ?", (tiedot.lohko, anturi_id))
@@ -89,6 +112,8 @@ def vaihda_lohko(anturi_id: Tunnus, tiedot: LohkonVaihto):
     response_model=list[LohkonAnturi],
     summary="Hae lohkon anturit ja niiden uusimmat mittaukset",
 )
+# a on anturit-taulun ja m mittaukset-taulun lyhenne. Alikysely valitsee juuri käsiteltävän
+# anturin uusimman mittaus-ID:n jokaiselle laitteelle erikseen.
 def lohkon_anturit(lohko: Lohko):
     """Jos anturilla ei ole mittauksia, viimeisin_mittaus on null. Tyhjä lohko palauttaa []."""
     with yhteys() as db:
@@ -105,9 +130,13 @@ def lohkon_anturit(lohko: Lohko):
         """,
             (lohko,),
         )
+        # SQL-rivi on litteä. Malli odottaa mittausta omana sisäkkäisenä olionaan, joten
+        # rakennamme vastauksen tässä.
         tulos = []
         for rivi in rivit:
             mittaus = None
+            # Tarkistus kohdistuu tunnukseen. Lämpötilan totuusarvon tarkistus hävittäisi
+            # kelvollisen 0,0 asteen mittauksen.
             if rivi["mittaus_id"] is not None:
                 mittaus = {
                     "id": rivi["mittaus_id"],

@@ -4,33 +4,48 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
+# Annotated liittää kokonaislukuun tarkistusohjeet. Tunnus on positiivinen ja mahtuu SQLiten
+# etumerkilliseen 64-bittiseen kokonaislukuun.
 Tunnus = Annotated[int, Field(gt=0, le=2**63 - 1)]
+# Sama sääntö tarkistaa sekä polun lohkotunnuksen että JSON-kentän. Ankkurit rajaavat
+# tarkistuksen koko merkkijonoon.
 Lohko = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_-]{1,32}$", examples=["A13_13"])]
+# Literal sallii täsmälleen nämä arvot. Kirjoitusvirhe ei voi synnyttää kolmatta tilaa.
 Tila = Literal["normaali", "virhe"]
 
 
+# Kaikki saapuvat JSON-rungot perivät nämä asetukset. strict estää esimerkiksi merkkijonon "32"
+# tulkinnan kokonaislukutunnukseksi ja forbid hylkää ylimääräiset kentät.
 class Syote(BaseModel):
     # Esimerkiksi anturin tilaa ei voi antaa luonnin yhteydessä.
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+# Hallinta tietää tunnuksen ja sijainnin. examples näyttää Swaggerissa esimerkin, mutta arvo
+# pitää antaa jokaisessa pyynnössä.
 class UusiAnturi(Syote):
     id: Tunnus = Field(examples=[32])
     lohko: Lohko
 
 
+# Erillinen syötemalli estää tunnuksen ja tilan muuttamisen lohkon vaihdon yhteydessä.
 class LohkonVaihto(Syote):
     lohko: Lohko
 
 
+# Hallintareitillä kumpikin tila on mahdollinen, joten myös palautus onnistuu.
 class TilanVaihto(Syote):
     tila: Tila
 
 
+# Laitteen omalla reitillä hyväksytään vain virhe. Tämä rajaa viestin sisällön, mutta ei
+# tunnista lähettäjää.
 class Virheilmoitus(Syote):
     tila: Literal["virhe"]
 
 
+# Laite lähettää vain lämpötilan. Tunnus on URL-polussa ja palvelin lisää aikaleiman. Alaraja on
+# ensimmäinen mahdollinen kymmenesosa absoluuttisen nollapisteen yläpuolella.
 class UusiMittaus(Syote):
     lampotila: float = Field(
         ge=-273.1,
@@ -40,6 +55,8 @@ class UusiMittaus(Syote):
         examples=[21.4],
     )
 
+    # Pydantic kutsuu tarkistusta automaattisesti. classmethod saa luokan (cls), koska valmista
+    # mittausoliota ei vielä ole. ValueError muuttuu HTTP-virheeksi 422.
     @field_validator("lampotila")
     @classmethod
     def tarkista_tarkkuus(cls, arvo: float) -> float:
@@ -49,12 +66,16 @@ class UusiMittaus(Syote):
         return arvo
 
 
+# Tästä alkavat vastausmallit. FastAPI tarkistaa palautetut kentät reitin response_model-
+# mallilla ja esittää rakenteen Swaggerissa.
 class Anturi(BaseModel):
     id: Tunnus
     lohko: Lohko
     tila: Tila
 
 
+# id yksilöi poistettavan mittauksen. anturi_id kertoo, mille laitteelle se kuuluu.
+# AwareDatetime edellyttää aikavyöhyketietoa.
 class Mittaus(BaseModel):
     id: Tunnus
     anturi_id: Tunnus
@@ -62,16 +83,22 @@ class Mittaus(BaseModel):
     aika: AwareDatetime
 
 
+# Perintä tuo mukaan id-, lohko- ja tila-kentät. Yksittäisen anturin näkymään lisätään
+# mittaukset, jolloin tavallinen anturilista pysyy pienenä.
 class AnturinTiedot(Anturi):
     mittaukset: list[Mittaus]
 
 
+# Uusi anturi näkyy heti. None muuttuu JSON-arvoksi null, jotta puuttuva mittaus erottuu aidosta
+# nollasta.
 class LohkonAnturi(BaseModel):
     id: Tunnus
     tila: Tila
     viimeisin_mittaus: Mittaus | None
 
 
+# Yksi rivi kertoo siirtymän molemmat päät. Graafi poimii näistä vain ne, joiden uusi tila on
+# virhe.
 class Tilamuutos(BaseModel):
     anturi_id: Tunnus
     vanha_tila: Tila
@@ -79,5 +106,6 @@ class Tilamuutos(BaseModel):
     aika: AwareDatetime
 
 
+# detail vastaa sekä HTTPException-virheitä että main.py:n omia JSON-vastauksia.
 class Virhe(BaseModel):
     detail: str

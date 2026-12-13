@@ -2,6 +2,21 @@
 
 Tehdashallin anturien rekisteröinti, lämpötilamittaukset ja tilahistoria. Rajapinta käyttää JSONia. Pyyntöjä voi kokeilla suoraan selaimella Swagger UI:ssa.
 
+## Miten tiedostot liittyvät toisiinsa?
+
+Seuraa esimerkin mittausta 21,4 °C. Anturi 32 on jo rekisteröity. Pyyntö on `POST /anturit/32/mittaukset` ja runko `{"lampotila":21.4}`.
+
+| Vaihe | Koodin kohta | Miksi tätä tarvitaan? |
+| --- | --- | --- |
+| 1. Käynnistys | [main.py](main.py) · `lifespan` ja `include_router` | Uvicorn lataa sovelluksen. Reitittimet yhdistävät polut funktioihin, ja alustus luo puuttuvat taulut ennen ensimmäistä pyyntöä. |
+| 2. Syötteen tarkistus | [models.py](models.py) · `Tunnus`, `UusiMittaus` | FastAPI saa vaaditut tyypit reittifunktion parametreista. Pydantic tarkastaa arvot. Jos lämpötila on 21,45, käsittely päättyy jo tässä koodiin 422. |
+| 3. Tilatarkistus | [routers/mittaukset.py](routers/mittaukset.py) · `lisaa_mittaus` | Reitti kutsuu funktiota `hae_anturi`. Olematon laite saa 404:n. Virhetilassa oleva laite saa 409:n. |
+| 4. Tallennus | [database.py](database.py) · `yhteys`, `aikaleima` | Reitti suorittaa INSERT-lauseen samassa transaktiossa kuin tilatarkistuksen. SQLiten antama `lastrowid` yksilöi uuden mittauksen. |
+| 5. Vastaus | [routers/mittaukset.py](routers/mittaukset.py) · `return Mittaus(...)` | Paluu sulkee with-lohkon ja vahvistaa muutoksen. FastAPI lähettää mittaustunnuksen, anturitunnuksen, arvon ja ajan JSONina koodilla 201. |
+| 6. Lukeminen | [routers/anturit.py](routers/anturit.py) · `anturin_tiedot` ja [rajaus.py](rajaus.py) · `aikavali` | GET-pyyntö lukee arvon tietokannasta. Ilman aikarajoja se näyttää enintään kymmenen uusinta mittausta. |
+
+**Kokeile seuraavaksi vikaa.** Avaa [routers/tilat.py](routers/tilat.py) ja seuraa funktioita `ilmoita_virhe` ja `aseta_tila`. Mikä rivi estää toisen historiakirjauksen, jos sama ilmoitus lähetetään uudelleen? Etsi vertailu `anturi["tila"] == uusi_tila` ja sen jälkeinen paluu. Tarkista sama sääntö [test_api.py](test_api.py)-tiedoston testistä `test_samanaikaiset_ilmoitukset`.
+
 ## 1. Käynnistys
 
 Tarvitset Python 3.13:n, pipin, venv-moduulin ja kirjoitusoikeuden projektikansioon. Pura ZIP ja avaa pääte siinä **AnturiAPI**-kansiossa, jossa näkyvät `main.py` ja `requirements.txt`. SQLite sisältyy Pythoniin. Erillistä tietokantapalvelinta tai ympäristömuuttujia ei tarvita.

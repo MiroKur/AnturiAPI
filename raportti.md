@@ -53,6 +53,25 @@ Lämpötila tallennetaan lukuna. Palvelin hylkää esimerkiksi arvon 21,45 °C, 
 
 Nykytila tallennetaan anturille, jotta anturilista voidaan suodattaa suoraan. Tilan päivitys ja historiarivin lisäys kuuluvat samaan transaktioon. SQLite varaa kirjoitusvuoron komennolla `BEGIN IMMEDIATE` jo ennen nykytilan tarkistamista. Jos toinen ilmoitus saapuu samalla hetkellä, se lukee ensimmäisen tallentaman tilan oman vuoronsa alussa. Tämä estää saman siirtymän kirjaamisen kahdesti. Myös mittauksen hyväksyntä ja tallennus tehdään yhden kirjoitusvuoron aikana. Ratkaisu sopii harjoitustyöhön, mutta SQLite käsittelee kirjoittajat vuorotellen, mikä rajoittaa samanaikaista kuormaa.
 
+## Vaihtoehdot ja valintojen seuraukset
+
+Ratkaisuja ohjasivat etenkin kolme vaatimusta. Ohjelman pitää käynnistyä ilman tietokantapalvelinta, rajapintaa pitää voida kokeilla selaimella ja samaa anturia on voitava tarkastella sekä nykytilan että historian perusteella.
+
+| Valinta | Miksi se sopii tähän työhön? | Milloin vaihtoehto olisi parempi? |
+| --- | --- | --- |
+| FastAPI ja Pydantic | Sama kenttämäärittely tarkastaa syötteen ja kuvaa sen Swaggerissa. Lämpötilan sallittu tarkkuus näkyy asiakkaalle. | Flask sopisi esimerkiksi olemassa olevaan Flask-palveluun, jossa validointi ja OpenAPI-kuvaukset on jo järjestetty. |
+| Yksi sovellus ja kolme reititintä | Tilan tarkistus ja mittauksen tallennus käyttävät samaa paikallista transaktiota. Eri resurssien käsittely löytyy silti omista tiedostoistaan. | Erillistä vastaanottopalvelua voisi harkita, jos mittausliikenne pitäisi skaalata hallinnasta riippumatta. Samalla pitäisi ratkaista, missä järjestyksessä tilamuutokset ja mittaukset käsitellään. |
+| SQLite ja suorat SQL-kyselyt | SQLite on tehtävänannon vaatimus relaatiokannalle. Sen sisällä valinta koskee käyttötapaa. Kolmen taulun kyselyt, liitokset ja lukitus näkyvät suoraan sqlite3-koodissa. | SQLModel vähentäisi muunnoksia SQL-riveistä Python-olioiksi, jos tauluja ja toistuvia tallennustoimintoja tulisi lisää. |
+| Lohko anturin kenttänä | Lohkolla ei ole muita ominaisuuksia. Siirto onnistuu yhdellä päivityksellä eikä tyhjiä lohkoja jää jäljelle. | Oma lohkotaulu auttaisi hallitsemaan hälytysrajoja ja ehkäisemään kirjoitusvirheellä syntyviä uusia lohkoja. Mittaushetken lohkon selvittäminen vaatisi myös sijaintihistorian tai lohkon tallentamisen mittaukselle. |
+| Erilliset PUT-polut lohkolle ja tilalle | Kumpikin pyyntö korvaa yhden kokonaisen arvon. Sallitut syötteet ovat lyhyitä ja tilanvaihdon historiakirjaus löytyy samasta paikasta. | Yhteinen PATCH sopisi tilanteeseen, jossa käyttäjän pitäisi muuttaa lohko ja tila yhdellä kertaa siten, että molemmat onnistuvat tai kumpikaan ei muutu. |
+| Nykytila ja historiataulu | Nykyiset viat saa yhdellä suodatuksella. Historiasta voidaan lukea myös jo päättyneet viat. Hinta on kahden kirjoituksen pitäminen yhtenä transaktiona. | Pelkkä tapahtumahistoria poistaisi päällekkäisen tiedon. Silloin viimeisin tila pitäisi johtaa tapahtumista ja uuden anturin oletustila käsitellä erikseen. |
+| LEFT JOIN ja uusin mittaus | Anturi ilman mittauksia näkyy heti. Yksi kysely hakee koko lohkon tiedot ilman erillistä tietokantakutsua jokaista anturia kohti. | INNER JOIN sopisi näkymään, jossa halutaan tarkoituksella näyttää vain ainakin yhden tuloksen lähettäneet laitteet. |
+| Lämpötila REAL-lukuna | Rajapinnan JSON-luku siirtyy suoraan tietokantaan. Arvo tarkastetaan ennen tallennusta, ja se näytetään sellaisenaan. | Kokonaislukuna tallennetut asteen kymmenesosat, esimerkiksi 214, helpottaisivat täsmällistä summalaskentaa. Tällöin muunnos takaisin asteiksi pitäisi tehdä jokaisessa vastauksessa. |
+
+### Miksi samaa arvoa käsitellään eri tavoin?
+
+Jos laite lähettää 21,4 °C kahdesti, kyse voi olla kahdesta aidosta mittauksesta. Palvelin tallentaa molemmat. Jos laite ilmoittaa virheestä kahdesti käymättä välillä normaalitilassa, kyse on edelleen yhdestä vikatilanteesta. Siksi vain tilanvaihdossa on aikainen paluu saman arvon kohdalla. Mikäli verkon uusintalähetys pitäisi erottaa aidosta toisesta mittauksesta, laitteen tulisi lähettää jokaiselle mittaukselle pysyvä viestitunnus.
+
 ## Mitä toteutuksesta oppii
 
 Nykytilan ja tapahtumahistorian ero näkyy selvästi yhdellä kokeella. Kun anturi ilmoittaa saman vian kahdesti ja hallinta palauttaa sen toimintaan, tilahistoriassa pitää olla kaksi muutosta, graafissa yksi virhe ja nykyhetken virhelistalla nolla anturia. Pelkkä anturin tilakenttä ei vastaa kysymykseen siitä, milloin vika alkoi. Jokaisen saapuneen viestin laskeminen puolestaan liioittelisi vikojen määrää.
@@ -61,7 +80,7 @@ Toinen käytännön havainto liittyy tietokannan päivityksiin. Vaikka kumpikin 
 
 ## Tekoälyn käyttö ja työn tarkistus
 
-Työssä käytettiin OpenAI ChatGPT:tä (Codex) määrittelyn jäsentämiseen, resurssien ja polkujen suunnitteluun, Python- ja SQL-koodin tuottamiseen, testien kirjoittamiseen ja ajamiseen sekä käyttöohjeen ja raportin laatimiseen. Tekoäly tuotti myös tämän oppimispohdinnan luonnoksen ja teki paikalliset Git-commitit. Käytön tavoitteena oli yhdistää kurssin FastAPI- ja tietokanta-aiheet toimivaksi kokonaisuudeksi ja löytää vaatimuksista helposti unohtuvat poikkeustilanteet.
+Työssä käytettiin OpenAI ChatGPT:tä (Codex) määrittelyn jäsentämiseen, resurssien ja polkujen suunnitteluun, Python- ja SQL-koodin tuottamiseen, testien kirjoittamiseen ja ajamiseen sekä käyttöohjeen ja raportin laatimiseen. Tekoäly laati lisäksi suomenkieliset koodikommentit, toteutussuunnitelman, vaihtoehtovertailun ja tämän oppimispohdinnan luonnoksen ja teki paikalliset Git-commitit. Käytön tavoitteena oli yhdistää kurssin FastAPI- ja tietokanta-aiheet toimivaksi kokonaisuudeksi ja löytää vaatimuksista helposti unohtuvat poikkeustilanteet.
 
 Oikeellisuutta tarkistettiin vertaamalla toteutusta tehtävänannon toimintoihin ja ajamalla 15 automaattista testiä Python 3.13.5:llä Linuxissa. Testit käyttävät erillisiä väliaikaisia SQLite-tiedostoja. Esimerkiksi 12 mittauksesta oletushaku palautti 10 uusinta ja riittävän laaja aikahaku kaikki 12. Kahdeksan yhtäaikaista ilmoitusta samasta virheestä tuotti yhden tapahtuman. Testit tarkistivat myös aikavyöhykkeet, viimeisimmän mittauksen poistamisen, tietojen säilymisen, virhevastauksia ja OpenAPI-mallien olemassaolon.
 
