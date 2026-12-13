@@ -13,40 +13,55 @@ def aseta_tila(anturi_id: int, uusi_tila: Tila):
         if anturi["tila"] == uusi_tila:
             return anturi
         db.execute("UPDATE anturit SET tila = ? WHERE id = ?", (uusi_tila, anturi_id))
-        db.execute("""
+        db.execute(
+            """
             INSERT INTO tilamuutokset (anturi_id, vanha_tila, uusi_tila, aika)
             VALUES (?, ?, ?, ?)
-        """, (anturi_id, anturi["tila"], uusi_tila, aikaleima()))
+        """,
+            (anturi_id, anturi["tila"], uusi_tila, aikaleima()),
+        )
         return hae_anturi(db, anturi_id)
 
 
-@router.post("/anturit/{anturi_id}/virheet", response_model=Anturi,
-             summary="Ilmoita anturin havaitsema virhe")
+@router.post(
+    "/anturit/{anturi_id}/virheet",
+    response_model=Anturi,
+    summary="Ilmoita anturin havaitsema virhe",
+)
 def ilmoita_virhe(anturi_id: Tunnus, ilmoitus: Virheilmoitus):
     """Anturin viesti voi asettaa vain virhetilan. Toistuva ilmoitus pitää tilan ennallaan."""
     return aseta_tila(anturi_id, ilmoitus.tila)
 
 
-@router.put("/anturit/{anturi_id}/tila", response_model=Anturi,
-            summary="Aseta tila hallinnasta")
+@router.put("/anturit/{anturi_id}/tila", response_model=Anturi, summary="Aseta tila hallinnasta")
 def vaihda_tila(anturi_id: Tunnus, tiedot: TilanVaihto):
     """Hallinnasta voidaan palauttaa tarkastettu anturi normaalitilaan."""
     return aseta_tila(anturi_id, tiedot.tila)
 
 
-@router.get("/anturit/{anturi_id}/tilamuutokset", response_model=list[Tilamuutos],
-            summary="Listaa anturin tilamuutokset vanhimmasta alkaen")
+@router.get(
+    "/anturit/{anturi_id}/tilamuutokset",
+    response_model=list[Tilamuutos],
+    summary="Listaa anturin tilamuutokset vanhimmasta alkaen",
+)
 def tilamuutokset(anturi_id: Tunnus):
     with yhteys() as db:
         hae_anturi(db, anturi_id)
-        rivit = db.execute("""
+        rivit = db.execute(
+            """
             SELECT anturi_id, vanha_tila, uusi_tila, aika FROM tilamuutokset
             WHERE anturi_id = ? ORDER BY aika, id
-        """, (anturi_id,))
+        """,
+            (anturi_id,),
+        )
         return [dict(rivi) for rivi in rivit]
 
 
-@router.get("/virheet", response_model=list[Tilamuutos], summary="Hae virheiden alkamishetket graafia varten")
+@router.get(
+    "/virheet",
+    response_model=list[Tilamuutos],
+    summary="Hae virheiden alkamishetket graafia varten",
+)
 def virheet(vali: Aikavali, anturi_id: Tunnus | None = None):
     """Yksi piste kutakin virhetilaan siirtymistä kohti aikajärjestyksessä.
     Palautumiset eivät sisälly tulokseen. Aikavälin päätepisteet ovat mukana."""

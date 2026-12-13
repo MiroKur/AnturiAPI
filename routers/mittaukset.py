@@ -6,9 +6,13 @@ from models import Mittaus, Tunnus, UusiMittaus, Virhe
 router = APIRouter(tags=["Mittaukset"])
 
 
-@router.post("/anturit/{anturi_id}/mittaukset", status_code=201, response_model=Mittaus,
-             responses={409: {"model": Virhe, "description": "Anturi on virhetilassa."}},
-             summary="Tallenna lämpötilamittaus")
+@router.post(
+    "/anturit/{anturi_id}/mittaukset",
+    status_code=201,
+    response_model=Mittaus,
+    responses={409: {"model": Virhe, "description": "Anturi on virhetilassa."}},
+    summary="Tallenna lämpötilamittaus",
+)
 def lisaa_mittaus(anturi_id: Tunnus, mittaus: UusiMittaus):
     """Palvelin lisää vastaanottoajan UTC-ajassa. Lohkoa ei tarvita."""
     with yhteys(kirjoitus=True) as db:
@@ -16,10 +20,15 @@ def lisaa_mittaus(anturi_id: Tunnus, mittaus: UusiMittaus):
         if anturi["tila"] == "virhe":
             raise HTTPException(409, "Virhetilassa oleva anturi ei voi lähettää mittauksia.")
         aika = aikaleima()
-        tulos = db.execute("""
+        tulos = db.execute(
+            """
             INSERT INTO mittaukset (anturi_id, lampotila, aika) VALUES (?, ?, ?)
-        """, (anturi_id, mittaus.lampotila, aika))
-        return Mittaus(id=tulos.lastrowid, anturi_id=anturi_id, lampotila=mittaus.lampotila, aika=aika)
+        """,
+            (anturi_id, mittaus.lampotila, aika),
+        )
+        return Mittaus(
+            id=tulos.lastrowid, anturi_id=anturi_id, lampotila=mittaus.lampotila, aika=aika
+        )
 
 
 @router.delete("/mittaukset/{mittaus_id}", response_model=Mittaus, summary="Poista yksi mittaus")

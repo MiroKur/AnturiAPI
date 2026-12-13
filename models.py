@@ -33,8 +33,11 @@ class Virheilmoitus(Syote):
 
 class UusiMittaus(Syote):
     lampotila: float = Field(
-        ge=-273.1, multiple_of=0.1, allow_inf_nan=False,
-        description="Celsius-asteina, yhden desimaalin tarkkuudella.", examples=[21.4]
+        ge=-273.1,
+        multiple_of=0.1,
+        allow_inf_nan=False,
+        description="Celsius-asteina, yhden desimaalin tarkkuudella.",
+        examples=[21.4],
     )
 
     @field_validator("lampotila")

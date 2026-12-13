@@ -30,6 +30,7 @@ app = FastAPI(
     responses={
         404: {"model": Virhe, "description": "Anturia tai mittausta ei löytynyt."},
         422: {"model": Virhe, "description": "Virheellinen syöte."},
+        500: {"model": Virhe, "description": "Tietokantatoiminto epäonnistui."},
         503: {"model": Virhe, "description": "Tietokanta ei ole käytettävissä."},
     },
 )
@@ -48,7 +49,9 @@ async def syotevirhe(request: Request, virhe: RequestValidationError):
     return JSONResponse(status_code=422, content={"detail": " | ".join(tiedot)})
 
 
-@app.exception_handler(sqlite3.OperationalError)
-async def tietokantavirhe(request: Request, virhe: sqlite3.OperationalError):
+@app.exception_handler(sqlite3.DatabaseError)
+async def tietokantavirhe(request: Request, virhe: sqlite3.DatabaseError):
     logging.exception("Tietokantavirhe")
-    return JSONResponse(status_code=503, content={"detail": "Tietokanta ei ole käytettävissä."})
+    if isinstance(virhe, sqlite3.OperationalError):
+        return JSONResponse(status_code=503, content={"detail": "Tietokanta ei ole käytettävissä."})
+    return JSONResponse(status_code=500, content={"detail": "Tietokantatoiminto epäonnistui."})
