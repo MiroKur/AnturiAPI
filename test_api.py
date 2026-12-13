@@ -5,14 +5,16 @@
 import sqlite3
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
 import database
-from main import app
+from main import app, luo_sovellus
 
 
 # unittest tunnistaa test_-alkuiset metodit. Yksi testi kuvaa yhtä sääntöä, jotta virheestä
@@ -82,7 +84,7 @@ class AnturiTestit(unittest.TestCase):
     # Vakioaika tekee kokeesta toistettavan. Samasta hetkestä käytetään kahta eri
     # aikavyöhykemerkintää.
     def test_aikavyohyke(self):
-        with patch("routers.mittaukset.aikaleima", return_value="2026-03-01T10:00:00.000000+00:00"):
+        with patch("routers.mittaukset.nyt", return_value=datetime(2026, 3, 1, 10, tzinfo=UTC)):
             mittaus = self.mittaa(1.0)
         self.assertEqual(
             self.mittaukset(alku="2026-03-01T12:00:00+02:00", loppu="2026-03-01T10:00:00Z"),
@@ -159,8 +161,8 @@ class AnturiTestit(unittest.TestCase):
     # Väliaikainen liipaisin keskeyttää toisen SQL-kirjoituksen. Lopun GET todistaa, peruuntuiko
     # ensimmäinen päivitys.
     def test_epaonnistunut_historiakirjaus_peruu_tilanvaihdon(self):
-        with database.yhteys(kirjoitus=True) as db:
-            db.execute("""CREATE TRIGGER keskeyta BEFORE INSERT ON tilamuutokset
+        with self.api.app_state["engine"].begin() as db:
+            db.exec_driver_sql("""CREATE TRIGGER keskeyta BEFORE INSERT ON tilamuutokset
                           BEGIN SELECT RAISE(ABORT, 'testivirhe'); END""")
         with self.assertLogs(level="ERROR"):
             vastaus = self.api.put("/anturit/32/tila", json={"tila": "virhe"})
@@ -172,7 +174,7 @@ class AnturiTestit(unittest.TestCase):
     # oikeaa tietokantaa.
     def test_tietokanta_ei_ole_kaytettavissa(self):
         with (
-            patch("database.sqlite3.connect", side_effect=sqlite3.OperationalError("testivirhe")),
+            patch("sqlite3.dbapi2.connect", side_effect=sqlite3.OperationalError("testivirhe")),
             self.assertLogs(level="ERROR"),
         ):
             vastaus = self.api.get("/anturit")
@@ -210,7 +212,7 @@ class AnturiTestit(unittest.TestCase):
         self.api.post("/anturit/32/virheet", json={"tila": "virhe"})
         historia = self.api.get("/virheet").json()
         self.assertEqual(len(historia), 1)
-        with TestClient(app) as toinen:
+        with TestClient(luo_sovellus()) as toinen:
             self.assertEqual(toinen.get("/anturit/32").json()["tila"], "virhe")
             self.assertEqual(toinen.get("/virheet").json(), historia)
             self.assertEqual(toinen.get("/anturit/32").json()["mittaukset"], [mittaus])
@@ -292,7 +294,7 @@ class AnturiTestit(unittest.TestCase):
         )
         self.assertEqual(vastaus.status_code, 422)
         self.assertIn("JSON", vastaus.json()["detail"])
-        tila = self.api.put("/anturit/32/tila", json={"tila": "huolto"})
+        tila = self.api.put("/anturit/32/tila", json={"tila": "epaselva"})
         self.assertEqual(tila.status_code, 422)
         self.assertIn("Sallitut tilat", tila.json()["detail"])
         self.assertEqual(self.api.get("/anturit/32/tilamuutokset").json(), [])
@@ -314,7 +316,7 @@ class AnturiTestit(unittest.TestCase):
 
     def test_sama_aika_ja_poistettu_tunnus(self):
         # Pakotetaan tasatilanne. Molempien hakujen pitää valita suurempi id.
-        with patch("routers.mittaukset.aikaleima", return_value="2026-03-01T10:00:00.000000+00:00"):
+        with patch("routers.mittaukset.nyt", return_value=datetime(2026, 3, 1, 10, tzinfo=UTC)):
             vanha = self.mittaa(2)
             uusi = self.mittaa(2)
         self.assertEqual(self.mittaukset(), [uusi, vanha])
@@ -326,10 +328,10 @@ class AnturiTestit(unittest.TestCase):
     def test_viiteavaimet(self):
         # Ohitetaan reitin 404-tarkistus, jotta nähdään, torjuuko myös
         # tietokanta itsenäisesti viittauksen puuttuvaan laitteeseen.
-        with self.assertRaises(sqlite3.IntegrityError), database.yhteys(kirjoitus=True) as db:
-            db.execute(
+        with self.assertRaises(IntegrityError), self.api.app_state["engine"].begin() as db:
+            db.exec_driver_sql(
                 "INSERT INTO mittaukset (anturi_id, lampotila, aika) VALUES (?, ?, ?)",
-                (999, 1, database.aikaleima()),
+                (999, 1, datetime.now(UTC).isoformat()),
             )
 
     def test_sisainen_virhe(self):
