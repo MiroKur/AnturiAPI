@@ -2,6 +2,7 @@
 
 # Käynnistyksessä luetaan CORS-asetus ympäristöstä. Lokin avulla ylläpitäjä
 # saa tietokantavirheen syyn, vaikka asiakkaalle lähetetään vain yleinen viesti.
+import asyncio
 import logging
 import sqlite3
 from contextlib import asynccontextmanager
@@ -18,6 +19,7 @@ from config import sallitut_originit
 # Kukin moduuli kokoaa yhden aihealueen reitit. Pelkkä import ei vielä liitä niitä sovellukseen.
 from routers import anturit, lohkot, mittaukset, tilat
 from schemas import Virhe
+from services.valvonta import valvo
 
 
 # Uvicorn etsii komennolla main:app tästä tiedostosta app-olion. FastAPI ajaa tämän
@@ -29,7 +31,18 @@ async def lifespan(app: FastAPI):
         database.alusta(engine)
         # Starlette kopioi tämän sanakirjan kunkin pyynnön state-olioon.
         # database.istunto käyttää engineä uuden Sessionin avaamiseen.
-        yield {"engine": engine}
+        tehtava = asyncio.create_task(valvo(engine), name="anturivalvonta")
+        try:
+            yield {"engine": engine, "valvonta": tehtava}
+        finally:
+            # Peru lapsi ja odota myös käynnissä oleva säietyö ennen disposea.
+            # Vain itse pyydetty lapsen peruutus on normaali lopputulos.
+            tehtava.cancel()
+            try:
+                await tehtava
+            except asyncio.CancelledError:
+                if asyncio.current_task().cancelling():
+                    raise
     finally:
         engine.dispose()
 
