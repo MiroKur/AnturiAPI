@@ -68,7 +68,9 @@ def transaktio(engine: Engine, *, kirjoitus: bool) -> Iterator[Session]:
 
 
 def istunto(request: Request) -> Iterator[Session]:
-    """Depends välittää reitille lifespanin engineen sidotun istunnon."""
+    """FastAPI antaa yieldin palauttaman SQLModel-istunnon reitin db-parametriksi."""
+    # GET tarvitsee vain lukuoikeuden. Muut reitit varaavat kirjoitusvuoron
+    # jo ennen kuin ne tarkistavat esimerkiksi anturin nykytilan.
     with transaktio(request.state.engine, kirjoitus=request.method != "GET") as db:
         yield db
 

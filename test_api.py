@@ -221,7 +221,18 @@ class AnturiTestit(unittest.TestCase):
     # osoita, että viestimallit on määritelty.
     def test_dokumentaatio(self):
         self.assertIn("SwaggerUIBundle", self.api.get("/docs").text)
-        polut = self.api.get("/openapi.json").json()["paths"]
+        kuvaus = self.api.get("/openapi.json").json()
+        polut = kuvaus["paths"]
+
+        def tarkista_malli(viesti):
+            # Listavastauksessa malliviite on alkion kohdalla. Pelkkä tyhjä
+            # schema ei kerro Swaggerin käyttäjälle viestin kenttiä.
+            rakenne = viesti["content"]["application/json"]["schema"]
+            if rakenne.get("type") == "array":
+                rakenne = rakenne["items"]
+            nimi = rakenne["$ref"].removeprefix("#/components/schemas/")
+            self.assertTrue(kuvaus["components"]["schemas"][nimi]["properties"])
+
         self.assertEqual(sum(len(metodit) for metodit in polut.values()), 14)
         for metodit in polut.values():
             for metodi, tiedot in metodit.items():
@@ -231,9 +242,9 @@ class AnturiTestit(unittest.TestCase):
                     self.assertTrue(parametri["description"])
                 self.assertTrue({"422", "500", "503"} <= tiedot["responses"].keys())
                 if metodi in ("post", "put"):
-                    self.assertIn("schema", tiedot["requestBody"]["content"]["application/json"])
+                    tarkista_malli(tiedot["requestBody"])
                 for vastaus in tiedot["responses"].values():
-                    self.assertIn("schema", vastaus["content"]["application/json"])
+                    tarkista_malli(vastaus)
 
     # Jokainen kirjoitusreitti sallii vain sille tarkoitetut kentät.
     # Hylättyjä arvoja tai ylimääräisten kenttien nimiä ei heijasteta asiakkaalle.

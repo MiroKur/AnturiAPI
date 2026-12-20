@@ -18,7 +18,7 @@ RISTIRIITA = {409: {"model": Virhe, "description": "Tilasiirtymä ei ole sallitt
 
 
 def paivita(db: Istunto, anturi_id: int, tila: Tila, lahde: Lahde) -> schemas.Anturi:
-    """Lue tuore tila kirjoituslukon alla ja rakenna vanhan API:n mukainen vastaus."""
+    """Päivitä tila ja historia yhdessä. Palauta myös lohkon julkinen tunniste."""
     anturi = hae_anturi(db, anturi_id)
     aseta_tila(db, anturi, tila, lahde, nyt())
     lohko = db.get(Lohko, anturi.lohko_id)

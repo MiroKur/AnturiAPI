@@ -44,6 +44,8 @@ def valinnat(luokka):
     )
 
 
+# table=True rekisteröi luokan tietokantatauluksi. database.alusta luo
+# tyhjään kantaan kaikki näin rekisteröidyt taulut.
 class Lohko(SQLModel, table=True):
     __tablename__ = "lohkot"
     # id on sisäinen viiteavainkohde. Käyttäjä tuntee yksilöllisen tunnisteen.
@@ -59,6 +61,8 @@ class Anturi(SQLModel, table=True):
         Index("valvonta_idx", "tila", "valvonta_alkanut"),
     )
     id: int = Field(primary_key=True, sa_column_kwargs={"autoincrement": False})
+    # Pakollinen vierasavain sitoo anturin lohkoon. RESTRICT sallii
+    # lohkon poiston vasta, kun viimeinenkin anturi on siirretty.
     lohko_id: int = Field(foreign_key="lohkot.id", ondelete="RESTRICT")
     tila: Tila = Field(default=Tila.NORMAALI, sa_type=valinnat(Tila))
     # Vanhasta kannasta puuttuu rekisteröintiaika. Sille sallitaan NULL.
