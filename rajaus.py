@@ -9,8 +9,6 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Query, Request
 from pydantic import AwareDatetime, BeforeValidator
 
-from database import aikaleima
-
 
 def vain_parametrit(*nimet: str):
     """Rajaa yhden reitin kyselyparametrit reitittimen antamiin nimiin."""
@@ -54,7 +52,7 @@ def aikavali(
     loppu: Annotated[
         Aikaraja | None, Query(description="Loppuhetki mukana, esim. 2026-12-31T23:59:59Z")
     ] = None,
-) -> tuple[str, str] | None:
+) -> tuple[datetime, datetime] | None:
     # None kertoo anturireitille, että oletusraja 10 on voimassa. Virhehaussa sama arvo
     # tarkoittaa koko historiaa.
     if alku is None and loppu is None:
@@ -67,7 +65,7 @@ def aikavali(
         alaraja = alku or datetime.min.replace(tzinfo=UTC)
         ylaraja = loppu or datetime.max.replace(tzinfo=UTC)
         # Esimerkiksi 12.00 Suomen talviaikaa ja 10.00 UTC tuottavat samat hakurajat.
-        return aikaleima(alaraja), aikaleima(ylaraja)
+        return alaraja.astimezone(UTC), ylaraja.astimezone(UTC)
     # Vuoden 1 tai 9999 reunalla aikavyöhykkeen muunnos voi ylittää Pythonin tukeman ajanjakson.
     except OverflowError:
         raise HTTPException(422, "Aikaa ei voi muuntaa UTC-ajaksi.")
@@ -75,4 +73,4 @@ def aikavali(
 
 # Depends pyytää FastAPIa suorittamaan aikavali-funktion ennen reittiä. Reitin vali-parametri
 # saa valmiin rajaparin tai arvon None.
-Aikavali = Annotated[tuple[str, str] | None, Depends(aikavali)]
+Aikavali = Annotated[tuple[datetime, datetime] | None, Depends(aikavali)]

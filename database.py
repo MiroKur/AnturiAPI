@@ -1,107 +1,86 @@
-"""SQLite-yhteys, tietokannan alustus ja yhteiset haut."""
+"""Yhteyksien asetukset ja yhteinen transaktioraja reiteille ja valvonnalle."""
 
-# sqlite3 sisältyy Pythoniin. contextmanager muuttaa yield-funktion
-# with-lohkossa käytettäväksi. Path muodostaa käyttöjärjestelmään sopivan polun.
-import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
 from pathlib import Path
+from typing import Annotated
 
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException, Request
+from sqlalchemy import URL, Engine, event, inspect
+from sqlalchemy.pool import NullPool
+from sqlmodel import Session, SQLModel, create_engine
 
-# __file__ osoittaa tähän moduuliin. Näin tietokanta löytyy samasta paikasta myös silloin, kun
-# käynnistyshakemisto vaihtuu.
+# Mallien tuonti rekisteröi myös muut taulut SQLModel.metadataan.
+from models import Anturi
+
 TIETOKANTA = Path(__file__).with_name("anturit.sqlite3")
 
 
-# Reitissä kirjoitettu with yhteys(...) as db kutsuu tätä funktiota. Tähti pakottaa nimeämään
-# kirjoitus-valinnan, jotta kutsusta näkee, muuttaako reitti tietoja.
+def luo_engine(polku: Path) -> Engine:
+    """Lifespan antaa tiedostopolun. Testeissä käytetään väliaikaista kantaa."""
+    # FastAPI voi ajaa synkronisen riippuvuuden ja reitin eri säikeissä.
+    # Samaa istuntoa käyttää vain yksi pyyntö, aina yksi työvaihe kerrallaan.
+    engine = create_engine(
+        URL.create("sqlite", database=str(polku)),
+        connect_args={"check_same_thread": False, "timeout": 5},
+        poolclass=NullPool,
+    )
+
+    @event.listens_for(engine, "connect")
+    def viiteavaimet(yhteys, tiedot):
+        # SQLite edellyttää asetusta jokaisessa fyysisessä yhteydessä.
+        yhteys.execute("PRAGMA foreign_keys = ON")
+
+    return engine
+
+
+def alusta(engine: Engine) -> None:
+    """Luo tyhjä kanta. Älä tee skeemamuutoksia olemassa olevaan kantaan."""
+    with engine.begin() as yhteys:
+        yhteys.exec_driver_sql("BEGIN IMMEDIATE")
+        tarkistus = inspect(yhteys)
+        nimet = set(tarkistus.get_table_names())
+        taulut = SQLModel.metadata.tables
+        if not nimet:
+            SQLModel.metadata.create_all(yhteys)
+            return
+        # create_all ei muuta vanhoja sarakkeita. Sekamuotoinen kanta
+        # johtaisi epäselviin virheisiin vasta ensimmäisen pyynnön aikana.
+        if nimet != set(taulut) or any(
+            {s["name"] for s in tarkistus.get_columns(nimi)} != set(taulu.columns.keys())
+            for nimi, taulu in taulut.items()
+        ):
+            raise RuntimeError(
+                "Tuntematon tai vanha tietokanta. Tarkista readme.md ja migraatio.py."
+            )
+
+
 @contextmanager
-def yhteys(*, kirjoitus: bool = False):
-    # Oma yhteys kutakin käsittelyä varten. Lukon vapautumista odotetaan korkeintaan viisi
-    # sekuntia ennen virhettä.
-    db = sqlite3.connect(TIETOKANTA, timeout=5)
-    # Row antaa sarakkeille nimet. Koodi voi lukea rivi["tila"] ilman oletusta sarakkeen
-    # järjestysnumerosta.
-    db.row_factory = sqlite3.Row
-    try:
-        # Viiteavainten valvonta asetetaan jokaiselle yhteydelle erikseen. Näin mittaus ei voi
-        # viitata olemattomaan anturiin.
-        db.execute("PRAGMA foreign_keys = ON")
-        # Kirjoitusvuoro varataan ennen tilan tarkistusta. Virhe peruu koko muutoksen.
-        # Normaali poistuminen vahvistaa muutokset (commit). Jos virhe lähtee with-lohkosta
-        # ulos, SQLite peruu keskeneräiset muutokset (rollback).
-        with db:
-            db.execute("BEGIN IMMEDIATE" if kirjoitus else "BEGIN")
-            # Ohjaus siirtyy reitin with-lohkoon. Sama yhteys palvelee kaikkia sen SQL-lauseita.
-            yield db
-    finally:
-        # Yhteyden oma with hoitaa transaktion. finally sulkee yhteyden myös poikkeuksen
-        # jälkeen.
-        db.close()
+def transaktio(engine: Engine, *, kirjoitus: bool) -> Iterator[Session]:
+    """Omista yksi istunto ja vahvista kaikki sen muutokset yhdessä."""
+    # Session.begin tekee commitin vain normaalisti päättyvälle lohkolle.
+    # Myös HTTPException johtaa rollbackiin. Ulompi with sulkee istunnon.
+    with Session(engine, expire_on_commit=False) as db, db.begin():
+        # Varaus tehdään ENNEN ensimmäistä lukua. Toinen kirjoittaja odottaa
+        # ja näkee vuorollaan edellisen siirron, mittauksen tai tilanvaihdon.
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE" if kirjoitus else "BEGIN")
+        yield db
 
 
-# main.lifespan kutsuu alustusta joka käynnistyksellä. IF NOT EXISTS säilyttää aiemmat rivit,
-# mutta olemassa olevan taulun rakenteen muuttaminen vaatisi erillisen muutoksen.
-def alusta() -> None:
-    with yhteys(kirjoitus=True) as db:
-        # Anturin tunnus tulee laitteelta. Oletustila asetetaan tietokannassa, jotta uusi anturi
-        # alkaa aina normaalitilasta.
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS anturit (
-                id INTEGER PRIMARY KEY CHECK (id > 0),
-                lohko TEXT NOT NULL,
-                tila TEXT NOT NULL DEFAULT 'normaali' CHECK (tila IN ('normaali', 'virhe'))
-            )
-        """)
-        # AUTOINCREMENT estää poistetun mittaustunnuksen kierrätyksen. REFERENCES sitoo
-        # jokaisen arvon olemassa olevaan laitteeseen.
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS mittaukset (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                anturi_id INTEGER NOT NULL REFERENCES anturit(id),
-                lampotila REAL NOT NULL,
-                aika TEXT NOT NULL
-            )
-        """)
-        # CHECK estää saman tilan kirjaamisen muutokseksi myös tietokannan tasolla.
-        db.execute("""
-            CREATE TABLE IF NOT EXISTS tilamuutokset (
-                id INTEGER PRIMARY KEY,
-                anturi_id INTEGER NOT NULL REFERENCES anturit(id),
-                vanha_tila TEXT NOT NULL,
-                uusi_tila TEXT NOT NULL,
-                aika TEXT NOT NULL,
-                CHECK (vanha_tila <> uusi_tila)
-            )
-        """)
-        # Indeksi nopeuttaa lohkon hakua. Mittauksissa ja historiassa sarakejärjestys vastaa
-        # hakua ensin anturin ja sitten ajan perusteella. Indeksit lisäävät kirjoitustyötä.
-        db.execute("CREATE INDEX IF NOT EXISTS lohko_idx ON anturit(lohko)")
-        db.execute("""CREATE INDEX IF NOT EXISTS mittaus_idx
-                      ON mittaukset(anturi_id, aika, id)""")
-        db.execute("""CREATE INDEX IF NOT EXISTS historia_idx
-                      ON tilamuutokset(anturi_id, aika, id)""")
-        db.execute("""CREATE INDEX IF NOT EXISTS virhe_idx
-                      ON tilamuutokset(uusi_tila, aika, id)""")
+def istunto(request: Request) -> Iterator[Session]:
+    """Depends välittää reitille lifespanin engineen sidotun istunnon."""
+    with transaktio(request.state.engine, kirjoitus=request.method != "GET") as db:
+        yield db
 
 
-# Yhteys saadaan kutsujalta, jotta luku kuuluu samaan transaktioon mahdollisen päivityksen
-# kanssa. Sama puuttuvan tunnuksen tarkistus palvelee useita reittejä.
-def hae_anturi(db: sqlite3.Connection, anturi_id: int) -> dict:
-    # Reitit antavat tunnuksen polusta tai juuri lisätystä anturista.
-    # WHERE vertaa pääavainta arvoon, jota ei tulkita SQL-koodiksi.
-    # Kysymysmerkki on arvon paikkamerkki. Pilkku tekee lausekkeesta (anturi_id,) yhden alkion
-    # tuplen. fetchone riittää, koska pääavain on yksilöllinen.
-    rivi = db.execute("SELECT * FROM anturit WHERE id = ?", (anturi_id,)).fetchone()
-    if rivi is None:
+# function sulkee riippuvuuden ennen vastauksen lähettämistä. Näin myös
+# vahvistuksessa tapahtunut tietokantavirhe voidaan palauttaa asiakkaalle.
+Istunto = Annotated[Session, Depends(istunto, scope="function")]
+
+
+def hae_anturi(db: Session, anturi_id: int) -> Anturi:
+    """Hae polun tai suodattimen laite saman transaktion sisällä."""
+    anturi = db.get(Anturi, anturi_id)
+    if anturi is None:
         raise HTTPException(404, "Anturia ei löytynyt.")
-    return dict(rivi)
-
-
-def aikaleima(aika: datetime | None = None) -> str:
-    """Vakiopituinen UTC-aika säilyttää aikajärjestyksen myös tekstivertailussa."""
-    # Tallennuksessa käytetään kuluvaa aikaa. rajaus.py antaa tähän käyttäjän aikarajan, jotta
-    # tietokannan arvot ja haun rajat ovat samassa muodossa.
-    hetki = aika or datetime.now(UTC)
-    return hetki.astimezone(UTC).isoformat(timespec="microseconds")
+    return anturi

@@ -71,3 +71,22 @@ class CorsTestit(unittest.TestCase):
         for asetus in ["*", "null", self.origin + "/polku", "http://testi:70000"]:
             with self.subTest(asetus=asetus), self.assertRaises(ValueError):
                 self.asiakas(asetus)
+
+    def test_selaimet_ja_suora_kutsu(self):
+        # Portti on osa originia. Näistä osoitteista vain nimetyt saavat
+        # luvan, vaikka palvelimen nimi on kaikissa sama.
+        api = self.asiakas("http://localhost:5173,http://localhost:3000")
+        for portti in [5173, 3000, 5601]:
+            self.origin = f"http://localhost:{portti}"
+            for metodi in ["GET", "POST", "PUT", "DELETE"]:
+                vastaus = self.esikysely(api, metodi=metodi)
+                if portti == 5601:
+                    self.assertEqual(vastaus.status_code, 400)
+                    self.assertNotIn("access-control-allow-origin", vastaus.headers)
+                else:
+                    self.assertEqual(vastaus.status_code, 200)
+                    self.assertEqual(vastaus.headers["access-control-allow-origin"], self.origin)
+        # Esimerkiksi laite voi kutsua APIa lähettämättä Origin-otsikkoa.
+        vastaus = api.post("/anturit", json={"id": 32, "lohko": "A"})
+        self.assertEqual(vastaus.status_code, 201)
+        self.assertNotIn("access-control-allow-origin", vastaus.headers)
