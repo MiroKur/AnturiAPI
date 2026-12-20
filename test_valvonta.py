@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 from sqlalchemy import event
@@ -158,23 +158,38 @@ class ElinkaariTestit(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(koe.call_count, 1)
 
     async def test_tilapainen_kantavirhe(self):
-        # Ensimmäinen kierros epäonnistuu, toisella onnistuminen kuitataan
-        # tapahtumalla. Lyhennetään vain silmukan odotusta tämän testin ajaksi.
-        silmukka = asyncio.get_running_loop()
-        onnistui = asyncio.Event()
-        yritykset = []
+        # Käyttöjärjestelmien kellojen tarkkuus vaihtelee. Tarkistetaan
+        # odotukselle annettu arvo ja tapahtumajärjestys kuluneen ajan sijaan.
+        virhe = OperationalError("koe", {}, Exception("lukko"))
+        tapahtumat = []
+        valmis = asyncio.Event()
 
         def yrita(engine):
-            yritykset.append(silmukka.time())
-            if len(yritykset) == 1:
-                raise OperationalError("koe", {}, Exception("lukko"))
-            silmukka.call_soon_threadsafe(onnistui.set)
+            if not tapahtumat:
+                tapahtumat.append("virhe")
+                raise virhe
+            tulos = tarkista(engine)
+            tapahtumat.append("onnistui")
+            return tulos
+
+        async def odota(sekunnit):
+            if tapahtumat == ["virhe"]:
+                self.assertEqual(sekunnit, config.TARKISTUSVALI)
+                self.assertIs(loki.records[0].exc_info[1], virhe)
+                tapahtumat.append("odotus")
+                return
+            # Toisen kierroksen jälkeen lifespan saa pysäyttää valvonnan.
+            valmis.set()
+            await asyncio.Future()
 
         with (
-            patch.object(config, "TARKISTUSVALI", 0.02),
+            patch.object(config, "TARKISTUSVALI", 37),
             patch("services.valvonta.tarkista", side_effect=yrita),
-            self.assertLogs("services.valvonta", level="ERROR"),
+            patch("services.valvonta.asyncio.sleep", new=AsyncMock(side_effect=odota)),
+            self.assertLogs("services.valvonta", level="ERROR") as loki,
         ):
             async with lifespan(luo_sovellus()):
-                await asyncio.wait_for(onnistui.wait(), 3)
-        self.assertGreaterEqual(yritykset[1] - yritykset[0], 0.018)
+                await asyncio.wait_for(valmis.wait(), 3)
+
+        self.assertEqual(tapahtumat, ["virhe", "odotus", "onnistui"])
+        self.assertEqual(len(loki.records), 1)
