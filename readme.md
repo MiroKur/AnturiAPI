@@ -2,13 +2,15 @@
 
 Tehdashallin anturien rekisteröinti, lämpötilamittaukset ja tilahistoria. Rajapinta käyttää JSONia. Pyyntöjä voi kokeilla suoraan selaimella Swagger UI:ssa.
 
-**OpenAI Codex kirjoitti tämän version koodin, testit ja tekniset ohjeet.** Opiskelija vastaa suunnitteluratkaisuista, tarkistaa niiden toimivuuden, osaa selittää toteutuksen ja kirjoittaa palautettavan raportin sekä tekoälyselosteen itse. [Suunnittelumuistiinpanot](docs/suunnittelumuistiinpanot.md) ovat tekoälyn tuottamaa tausta-aineistoa.
+[Loppuraportti](raportti.md) kokoaa suunnitteluratkaisut, testitulokset ja oman työpanokseni. [Tekninen kuvaus](docs/suunnittelumuistiinpanot.md) esittelee tietomallin, tilakoneen ja valvonnan. [Tietoturvaohje](SECURITY.md) kuvaa paikallisen käytön rajat.
+
+**Tekoälyn käyttö.** Käytin OpenAI Codexia koodin, testien ja teknisten ohjeiden tuottamiseen sekä ChatGPT:tä suunnittelun ja raportoinnin tukena. Kuvaan työvaiheet ja tekemäni tarkistukset [raportin tekoälyosiossa](raportti.md#tekoälyn-käyttö-ja-oma-työpanokseni).
 
 [Asennus](#1-asennus) · [Vanhan kannan siirto](#vanhan-kannan-siirto) · [Esimerkkiketju](#2-kokeile-yhtä-anturia) · [Reitit](#kaikki-rest-operaatiot) · [Testit](#3-automaattiset-testit)
 
 ## 1. Asennus
 
-Tarvitset Python 3.13:n, pipin, venv-moduulin ja kirjoitusoikeuden kansioon. SQLite sisältyy Pythoniin. Erillistä tietokantapalvelinta ei tarvita. GitHubista haettaessa tarvitset Gitin ja pääsyn repositorioon. Kloonaa palautusversio uuteen kansioon.
+Tarvitset Python 3.13:n, pipin, venv-moduulin ja kirjoitusoikeuden kansioon. SQLite sisältyy Pythoniin. Erillistä tietokantapalvelinta ei tarvita. GitHubista haettaessa tarvitset Gitin ja pääsyn repositorioon. Kloonaa projekti uuteen kansioon.
 
 ```sh
 git clone --branch main --single-branch https://github.com/MiroKur/AnturiAPI.git

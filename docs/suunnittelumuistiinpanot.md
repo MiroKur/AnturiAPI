@@ -1,6 +1,6 @@
-# AnturiAPIn suunnittelumuistiinpanot
+# AnturiAPIn tekninen kuvaus
 
-OpenAI Codexin kirjoittamaa teknistä tausta-aineistoa. Opiskelija arvioi ratkaisut ja kirjoittaa oman raporttinsa. [Käyttöohje](../readme.md) sisältää asennuksen, siirron ja esimerkkipyynnöt.
+Tässä kuvauksessa käydään läpi, miten AnturiAPI tallentaa mittaukset, hallitsee lohkoja ja seuraa anturien tilaa. [Käyttöohjeessa](../readme.md) ovat asennusohjeet ja esimerkkipyynnöt. [Loppuraportissa](../raportti.md) käsitellään valintojen perustelut, testitulokset ja tekoälyn käyttö. Tekninen kuvaus laadittiin OpenAI Codexin avulla.
 
 ## Yksi palvelu ja yhteinen tietokanta
 
@@ -9,7 +9,7 @@ Ratkaisua ohjaa yksi konkreettinen ongelma. Jos anturin tila tarkistetaan ensin 
 | Rakenne | Hyöty | Haitta tässä työssä |
 | --- | --- | --- |
 | Yksi Python-tiedosto | Pienen kokeen voi lukea alusta loppuun siirtymättä tiedostosta toiseen. | Neljäntoista operaation lisäksi samassa tiedostossa olisi tilakone, valvonta ja tietokannan alustus. Yhteiset säännöt olisivat hankalia löytää. |
-| Modulaarinen monoliitti, tämän haaran ratkaisu | Reitit, palvelut ja mallit ovat erillään. Tilapalvelu toimii sekä HTTP-pyynnöstä että ajastetusta tarkistuksesta. Yksi SQLite-transaktio kattaa koko muutoksen. | Muutos yhteen osaan vaatii koko palvelun uudelleenkäynnistyksen. SQLite sarjallistaa kirjoittajat. |
+| Modulaarinen monoliitti (AnturiAPI) | Reitit, palvelut ja mallit ovat erillään. Tilapalvelu toimii sekä HTTP-pyynnöstä että ajastetusta tarkistuksesta. Yksi SQLite-transaktio kattaa koko muutoksen. | Muutos yhteen osaan vaatii koko palvelun uudelleenkäynnistyksen. SQLite sarjallistaa kirjoittajat. |
 | Mikropalvelut | Eri osia voisi ottaa käyttöön ja skaalata toisistaan riippumatta. | Tilanvaihdon ja mittauksen järjestys pitäisi ratkaista palvelurajojen yli. Verkkoviiveet, katkot ja uusinnat lisäisivät virhetilanteita. |
 
 ### Miksi SQLModel?
@@ -58,7 +58,7 @@ erDiagram
 
 Kaavio kuvaa loogisia tyyppejä. PK yksilöi rivin, FK viittaa toisen taulun avaimeen ja UK estää saman julkisen lohkotunnisteen toistumisen. UTC-aika tallentuu vakiopituisena ISO 8601 -tekstinä mikrosekunteineen. Aikavyöhyke säilyy lukemisessa. Aikavälihaku käyttää päätepisteet sisältävää BETWEEN-ehtoa. Mittausindeksi alkaa anturitunnuksella ja jatkuu ajalla ja tunnuksella. Jos aikaleimat ovat samat, suurempi tunnus valitsee viimeisimmän mittauksen.
 
-Opettajan anturiAPI-spec.pdf:n sivulla 1 jokainen anturi kuuluu lohkoon ja jokaisessa lohkossa on vähintään yksi anturi. Pakollinen viiteavain varmistaa ensimmäisen suunnan. [Lohkopalvelu](../services/lohkot.py) toteuttaa jälkimmäisen säännön. Suora käsin tehty SQL-lisäys voisi kiertää tämän palvelusäännön.
+Tehtävänannon mukaan jokainen anturi kuuluu lohkoon ja jokaisessa lohkossa on vähintään yksi anturi. Pakollinen viiteavain varmistaa ensimmäisen suunnan. [Lohkopalvelu](../services/lohkot.py) toteuttaa jälkimmäisen säännön. Suora käsin tehty SQL-lisäys voisi kiertää tämän palvelusäännön.
 
 - `POST /lohkot` luo aina uuden lohkon ja ensimmäisen laitteen. `POST /anturit` voi käyttää jo olemassa olevaa lohkoa. Ristiriidasta tulee 409. Epäonnistuneesta luonnista ei jää tyhjää lohkoa.
 - `PUT /anturit/32/lohko` korvaa laitteen koko sijainnin. Sama kohde säilyttää tiedot ennallaan. Uuteen kohteeseen siirrettävä laite on sen ensimmäinen jäsen.

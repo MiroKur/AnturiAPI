@@ -1,21 +1,15 @@
-# Security Policy
+# AnturiAPIn tietoturva
 
-## Supported Versions
+AnturiAPI on paikallisesti ajettava kurssiprojekti. Ohje koskee `main`-haaran versiota. Projektilla ei ole erillisiä tuettuja julkaisuversioita.
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+## Paikallinen käyttö
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+Käynnistä palvelu [käyttöohjeen](readme.md) mukaisesti osoitteessa `127.0.0.1` ja käytä kokeissa kuvitteellisia mittaustietoja. Älä avaa palvelua suoraan internetiin tai tuotantoverkkoon.
 
-## Reporting a Vulnerability
+Rajapinta ei tunnista käyttäjiä tai laitteita. Kuka tahansa palveluun pääsevä voi muuttaa anturien tiloja ja poistaa mittauksia. CORS-asetus koskee selainten toimintaa. Se ei estä suoria HTTP-pyyntöjä.
 
-Use this section to tell people how to report a vulnerability.
+## Tietoturvahavainnosta ilmoittaminen
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+Ilmoita havainnosta projektin ylläpitäjälle yksityisesti. Jos GitHubin **Security**-välilehdellä on **Report a vulnerability** -toiminto, voit käyttää sitä. Kerro, mitä versiota havainto koskee, miten ongelma ilmeni ja mihin se vaikuttaa.
+
+Älä julkaise ongelman yksityiskohtia avoimessa tehtävässä. Poista esimerkeistä salaisuudet, henkilötiedot ja tarpeettomat lokitiedot.
