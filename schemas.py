@@ -55,7 +55,8 @@ class LohkonVaihto(Syote):
     lohko: Lohko
 
 
-# Hallintareitillä kumpikin tila on mahdollinen, joten myös palautus onnistuu.
+# Pydantic tarkistaa tilan nimen. services.tilat ratkaisee nykytilan
+# perusteella, saako anturi siirtyä pyydettyyn tilaan.
 class TilanVaihto(Syote):
     # JSON sisältää merkkijonon. Vain tälle kentälle sallitaan muunnos
     # tunnetuksi Enum-jäseneksi, muut Syote-kentät pysyvät tiukkoina.

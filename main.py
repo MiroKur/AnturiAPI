@@ -22,21 +22,22 @@ from schemas import Virhe
 from services.valvonta import valvo
 
 
-# Uvicorn etsii komennolla main:app tästä tiedostosta app-olion. FastAPI ajaa tämän
-# käynnistysfunktion ennen ensimmäistä pyyntöä.
+# FastAPI suorittaa lifespanin alun ennen pyyntöjä. Palvelu on käytössä
+# yieldin ajan, ja sammutuksessa suoritus jatkuu finally-lohkoissa.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     engine = database.luo_engine(database.TIETOKANTA)
     try:
         database.alusta(engine)
-        # Starlette kopioi tämän sanakirjan kunkin pyynnön state-olioon.
-        # database.istunto käyttää engineä uuden Sessionin avaamiseen.
+        # create_task käynnistää yhden valvontasilmukan tämän sovelluksen
+        # rinnalle. Pyynnöt ja valvonta avaavat omat istuntonsa samalla enginellä.
         tehtava = asyncio.create_task(valvo(engine), name="anturivalvonta")
         try:
+            # Starlette kopioi sanakirjan pyynnön stateen database.istuntoa varten.
             yield {"engine": engine, "valvonta": tehtava}
         finally:
-            # Peru lapsi ja odota myös käynnissä oleva säietyö ennen disposea.
-            # Vain itse pyydetty lapsen peruutus on normaali lopputulos.
+            # cancel pyytää valvontaa lopettamaan. Odota säietyön valmistumista
+            # ennen yhteyksien vapautusta. Välitä lifespanin oma peruutus eteenpäin.
             tehtava.cancel()
             try:
                 await tehtava
@@ -85,11 +86,8 @@ async def syotevirhe(request: Request, virhe: RequestValidationError):
 # palvelimen lokiin, asiakkaalle riittää yleinen kuvaus.
 async def tietokantavirhe(request: Request, virhe: SQLAlchemyError):
     logging.getLogger(__name__).exception("Tietokantavirhe")
-    # Esimerkiksi lukittu tietokanta voi vapautua myöhemmin. Muut tietokantavirheet käsitellään
-    # palvelimen sisäisinä virheinä.
-    # Myös esimerkiksi väärä SQL-lause on OperationalError. Sen SQLITE_ERROR
-    # on ohjelmavirhe (500). Yhteyden tai lukon ongelmaa voi yrittää myöhemmin.
-    # SQLAlchemy käärii tietokanta-ajurin poikkeuksen orig-kenttään.
+    # SQLAlchemy säilyttää ajurin virheen orig-kentässä. SQLite-koodi erottaa
+    # tilapäisen lukitus- tai avausvirheen (503) esimerkiksi SQL-virheestä (500).
     syy = virhe.orig if isinstance(virhe, DBAPIError) else virhe
     koodi = getattr(syy, "sqlite_errorname", "")
     if isinstance(syy, sqlite3.OperationalError) and (
@@ -133,8 +131,8 @@ def luo_sovellus() -> FastAPI:
     app.add_exception_handler(SQLAlchemyError, tietokantavirhe)
     app.add_exception_handler(Exception, sisainen_virhe)
 
-    # Selaimen OPTIONS-esikyselyn hoitaa väliohjelmisto. Listaan kuuluvat
-    # ainoastaan varsinaiset API-metodit. Swagger käyttää samaa originia.
+    # CORS-väliohjelmisto vastaa selaimen OPTIONS-esikyselyyn config.py:n
+    # sallimille lähtöosoitteille. Samasta osoitteesta avattu Swagger ei tarvitse lupaa.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=sallitut_originit(),

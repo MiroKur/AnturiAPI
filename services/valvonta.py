@@ -44,14 +44,16 @@ async def valvo(engine: Engine) -> None:
     """Tarkista myös heti käynnistyksessä. Seisokki ei nollaa valvontaa."""
     silmukka = asyncio.get_running_loop()
     while True:
-        # Synkroninen tietokantalukko ei saa pysäyttää HTTP-käsittelyä.
-        # Säilytä työn viite, koska asyncio-peruutus ei pysäytä jo käynnissä
-        # olevaa säiettä. shield pitää työn odotettavissa myös sammutuksessa.
+        # run_in_executor siirtää tarkistuksen oletussäiepooliin, jotta
+        # SQLite-lukon odotus ei pysäytä tapahtumasilmukkaa.
         tyo = silmukka.run_in_executor(None, tarkista, engine)
         try:
+            # shield estää valvonnan peruutusta peruuttamasta työn tulosta.
+            # Näin voimme edelleen odottaa jo käynnissä olevaa säiettä.
             await asyncio.shield(tyo)
         except asyncio.CancelledError:
             try:
+                # Anna transaktion päättyä ennen kuin lifespan vapauttaa yhteydet.
                 await tyo
             except SQLAlchemyError:
                 loki.exception("Viimeinen valvontakierros epäonnistui sammutuksessa")

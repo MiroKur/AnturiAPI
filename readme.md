@@ -2,31 +2,31 @@
 
 Tehdashallin anturien rekisteröinti, lämpötilamittaukset ja tilahistoria. Rajapinta käyttää JSONia. Pyyntöjä voi kokeilla suoraan selaimella Swagger UI:ssa.
 
-**OpenAI Codex kirjoitti tämän version koodin, testit ja tekniset ohjeet.** Opiskelija vastaa suunnitteluratkaisuista, tarkistaa niiden toimivuuden, osaa selittää toteutuksen ja kirjoittaa palautettavan raportin sekä tekoälyselosteen itse. [Suunnittelumuistiinpanot](docs/suunnittelumuistiinpanot.md) ovat tekoälyn tuottamaa tausta-aineistoa. Opiskelijan [raportti.md](raportti.md) on jätetty ennalleen ja kuvaa aiempaa versiota.
+**OpenAI Codex kirjoitti tämän version koodin, testit ja tekniset ohjeet.** Opiskelija vastaa suunnitteluratkaisuista, tarkistaa niiden toimivuuden, osaa selittää toteutuksen ja kirjoittaa palautettavan raportin sekä tekoälyselosteen itse. [Suunnittelumuistiinpanot](docs/suunnittelumuistiinpanot.md) ovat tekoälyn tuottamaa tausta-aineistoa.
 
 [Asennus](#1-asennus) · [Vanhan kannan siirto](#vanhan-kannan-siirto) · [Esimerkkiketju](#2-kokeile-yhtä-anturia) · [Reitit](#kaikki-rest-operaatiot) · [Testit](#3-automaattiset-testit)
 
 ## 1. Asennus
 
-Tarvitset Python 3.13:n, pipin, venv-moduulin ja kirjoitusoikeuden kansioon. SQLite sisältyy Pythoniin. Erillistä tietokantapalvelinta ei tarvita. GitHubista haettaessa tarvitset Gitin ja pääsyn repositorioon. Hae juuri tämä haara uuteen kansioon.
+Tarvitset Python 3.13:n, pipin, venv-moduulin ja kirjoitusoikeuden kansioon. SQLite sisältyy Pythoniin. Erillistä tietokantapalvelinta ei tarvita. GitHubista haettaessa tarvitset Gitin ja pääsyn repositorioon. Kloonaa palautusversio uuteen kansioon.
 
 ```sh
-git clone --branch feat/anturit-lohkot-valvonta --single-branch https://github.com/MiroKur/AnturiAPI.git AnturiAPI-kehitys
-cd AnturiAPI-kehitys
+git clone --branch main --single-branch https://github.com/MiroKur/AnturiAPI.git
+cd AnturiAPI
 ```
 
-Jos latasit haaran ZIP-tiedostona, pura se ja siirry kansioon, jossa on `main.py`. Käytä alla oman järjestelmäsi komentoja. Virtuaaliympäristöä ei tarvitse aktivoida.
+Jos latasit projektin ZIP-tiedostona, pura se ja siirry kansioon, jossa on `main.py`. Käytä alla oman järjestelmäsi komentoja. Virtuaaliympäristöä ei tarvitse aktivoida.
 
 ### Windows (PowerShell)
 
 ```powershell
-python --version
-python -m venv .venv
+py -3.13 --version
+py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe --version
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Jos oletustulkki ei ole 3.13, käytä kahden ensimmäisen komennon sijaan `py -3.13 --version` ja `py -3.13 -m venv .venv`. Varmista ennen asennusta, että myös virtuaaliympäristön versio on 3.13.x.
+Jos `py` puuttuu, tarkista `python --version`. Jos tulos on 3.13.x, luo ympäristö komennolla `python -m venv .venv`. Varmista ennen asennusta, että myös virtuaaliympäristön versio on 3.13.x.
 
 ### Linux
 
@@ -41,13 +41,13 @@ Jos venv ilmoittaa puuttuvasta ensurepip-moduulista, asenna jakelun vastaava ven
 
 ### Vanhan kannan siirto
 
-**Uudessa asennuksessa siirry suoraan käynnistykseen.** Jos projektissa on jo tämän haaran neljän taulun kanta, sitä voi käyttää sellaisenaan. Käynnistys ei muuta vanhaa rakennetta automaattisesti. Vanhan tai tuntemattoman rakenteen kohdalla käynnistys keskeytyy.
+**Uudessa asennuksessa siirry suoraan käynnistykseen.** Jos projektissa on jo nykyinen neljän taulun kanta, sitä voi käyttää sellaisenaan. Käynnistys ei muuta vanhaa rakennetta automaattisesti. Vanhan tai tuntemattoman rakenteen kohdalla käynnistys keskeytyy.
 
 Version `31fccc3` kolmen taulun kannan siirto tehdään erikseen. Pysäytä kaikki kantaa käyttävät prosessit ja pidä ne suljettuina vaihdon loppuun asti. Säilytä myös oma varmuuskopio. Alkutilanteessa vanha kanta on projektin juuressa nimellä `anturit.sqlite3`.
 
 1. Aja Windowsissa `.\.venv\Scripts\python.exe migraatio.py` tai Linuxissa `.venv/bin/python migraatio.py`.
 2. Ohjelma avaa alkuperäisen vain lukuun. Onnistuneen ajon tulostamassa `siirto-…`-kansiossa on `varmistus.sqlite3` ja tarkistettu `uusi.sqlite3`. Jos saat virheen, älä vaihda kantaa. Mahdollinen `kesken.sqlite3` ei ole valmis kanta.
-3. Tarkista kopio esimerkiksi käynnistämällä haara erillisessä testikansiossa, johon kopioit uuden tiedoston nimellä `anturit.sqlite3`. Vertaa antureita, mittauksia ja historiaa alkuperäiseen. Käytä tarkistukseen erillistä kopiota, koska valvonta käynnistyy heti.
+3. Tarkista kopio esimerkiksi käynnistämällä sovellus erillisessä testikansiossa, johon kopioit uuden tiedoston nimellä `anturit.sqlite3`. Vertaa antureita, mittauksia ja historiaa alkuperäiseen. Käytä tarkistukseen erillistä kopiota, koska valvonta käynnistyy heti.
 4. Siirrä pysäytetyn palvelun vanha tiedosto ja mahdolliset samannimiset `-wal`, `-shm` ja `-journal`-sivutiedostot talteen omaan kansioonsa projektin ulkopuolelle. Kopioi valmis `uusi.sqlite3` tyhjälle paikalle nimellä `anturit.sqlite3`. Säilytä varmistus. Palautuksessa pysäytä palvelu, ota nykyinen kanta talteen ja käytä alkuperäistä kantaa vanhan sovellusversion kanssa. Siirron jälkeiset uudet rivit eivät ole vanhassa kopiossa.
 
 Siirto muodostaa lohkot yksilöllisistä tunnisteista. Aiemman historian lähde ja syy ovat `tuntematon`. Tuntematon luontiaika jää tyhjäksi. Viimeiseksi yhteydeksi tulee uusin säilynyt mittausaika, jos sellainen on. Vanhoilla normaalitilan laitteilla ensimmäinen 300 sekunnin jakso alkaa **siirtohetkestä**. Käynnistys ei nollaa jaksoa.
@@ -72,7 +72,23 @@ Avaa [Swagger UI](http://127.0.0.1:8000/docs) tai [OpenAPI-kuvaus](http://127.0.
 
 ## 2. Kokeile yhtä anturia
 
-**Yli viiden minuutin tauko Swaggerissa voi siirtää laitteen virhetilaan.** Tarkista tila ja palauta tarkastettu laite tarvittaessa pyynnöllä `PUT /anturit/32/tila` ja rungolla `{"tila":"normaali"}`. Yhteyskatko voi lisätä esimerkin historiaan ylimääräisen tapahtuman.
+> **Palvelin ei generoi mittauksia automaattisesti.** Lähetä jokainen testimittaus itse Swaggerissa pyynnöllä `POST /anturit/32/mittaukset`. Pelkkä anturin rekisteröinti käynnistää jo hiljaisuuden seurannan.
+
+### Mittaus, valvonta ja virheestä palautuminen
+
+Alla olevat ajat ovat projektin omia suunnitteluratkaisuja. Ne on määritelty tiedostossa [config.py](config.py).
+
+| Aika | Merkitys |
+| --- | --- |
+| 10 s | Fyysisen anturin oletettu mittaus- ja lähetysväli. Voit lähettää testimittauksia omaan tahtiin. |
+| Noin 10 s | Palvelin tarkistaa normaalitilassa olevat anturit heti käynnistyessään ja odottaa tarkistusten välissä 10 sekuntia. |
+| 300 s | Kun hiljaisuutta on kestänyt vähintään viisi minuuttia, seuraava tarkistus kirjaa yhteyskatkon ja vaihtaa tilaksi `virhe`. Havainto voi viivästyä esimerkiksi palvelimen ollessa pysäytettynä. |
+
+Hiljaisuus lasketaan viimeisestä hyväksytystä mittauksesta tai nykyisen normaalijakson alusta sen mukaan, kumpi on myöhempi. Uudella anturilla jakso alkaa rekisteröinnistä. Palvelimen uudelleenkäynnistys ei nollaa aikaa.
+
+**Palautus virhetilasta** onnistuu tarkastuksen jälkeen pyynnöllä `PUT /anturit/32/tila` ja rungolla `{"tila":"normaali"}`. Palautus aloittaa uuden valvontajakson. Pelkkä mittaus saa virhetilassa vastauksen 409. Pitkä tauko voi siksi lisätä esimerkin historiaan ylimääräisiä tapahtumia.
+
+### Testaa Swaggerissa
 
 Avaa Swaggerissa haluamasi toiminto, valitse **Try it out**, täytä polun tunnus ja mahdollinen JSON-runko, paina **Execute** ja katso **Server response**. Esimerkki alkaa tyhjästä tietokannasta. Jos tunnus 32 on jo käytössä, käytä toista vapaata tunnusta koko esimerkissä.
 
@@ -150,9 +166,9 @@ Jos lähetät nyt uuden mittauksen, saat koodin 409 ja seuraavan viestin.
 GET /anturit/32?alku=2026-12-13T00:00:00Z&loppu=2026-12-13T23:59:59.999999Z
 ```
 
-### Tila ja valvonta
+### Sallitut tilat
 
-Uusi anturi aloittaa normaalina. Muita tiloja ovat `virhe`, `huolto` ja `pois_kaytosta`. Mittaus hyväksytään vain normaalitilassa. Hallinnan sallitut siirtymät löytyvät [tilakaaviosta](docs/suunnittelumuistiinpanot.md#tilakone). Saman tilan toisto ei lisää historiaa. Valvonta tarkistaa hiljaisuuden käynnistyksessä ja noin 10 sekunnin välein. Vähintään 300 sekunnin hiljaisuus viimeisestä hyväksytystä mittauksesta tai myöhemmästä normaalijakson alusta tuottaa yhteyskatkon. Tarkistus voi viivästyä esimerkiksi prosessin ollessa pysäytettynä. Mittausväli 10 s on mitoitusoletus. Palvelin ei luo mittauksia.
+Uusi anturi aloittaa normaalina. Muita tiloja ovat `virhe`, `huolto` ja `pois_kaytosta`. Mittaus hyväksytään vain normaalitilassa. Hallinnan sallitut siirtymät löytyvät [tilakaaviosta](docs/suunnittelumuistiinpanot.md#tilakone). Saman tilan toisto ei lisää historiaa.
 
 ### Kaikki REST-operaatiot
 
@@ -199,15 +215,13 @@ Suorita asennuksen jälkeen projektikansiossa. Palvelimen ei tarvitse olla käyn
 .\.venv\Scripts\python.exe -m unittest -v
 ```
 
-**Linux ja macOS**
+**Linux**
 
 ```bash
 .venv/bin/python -m unittest -v
 ```
 
-Versiossa `31fccc3` kaikki 27 lähtötestiä menivät läpi Python 3.13.5:llä Linuxissa. Tässä haarassa samoja toimintoja testataan uudella tietokantakerroksella. Esimerkiksi aiemmin tuntematon `huolto` on nyt sallittu tila, joten tuntemattoman tilan kokeessa käytetään arvoa `epaselva`. Kehitysvaiheet näet komennolla `git log --oneline 31fccc3..HEAD`.
-
-Puhtaassa Python 3.13.5 -ympäristössä kaikki 46 testiä läpäisivät ajon (`OK`). Testit käyttävät FastAPIn TestClientiä ja Pythonin unittest-kirjastoa. Ne eivät tarvitse Swaggerin verkkotiedostoja.
+Testit käyttävät FastAPIn TestClientiä ja Pythonin unittest-kirjastoa. Ne eivät tarvitse Swaggerin verkkotiedostoja. Onnistunut ajo päättyy merkintään `OK`.
 
 ## 4. CORS ja paikallinen käyttö
 

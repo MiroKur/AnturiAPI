@@ -15,6 +15,8 @@ SIIRTYMAT = {
     Tila.HUOLTO: {Tila.NORMAALI},
     Tila.POIS_KAYTOSTA: {Tila.NORMAALI},
 }
+# Reitti tai valvonta antaa lähteen. Siitä johdetaan historiarivin syy,
+# jotta asiakas ei voi itse valita tapahtumalle toista selitystä.
 SYYT = {
     Lahde.ANTURI: Syy.YLEINEN_VIRHE,
     Lahde.HALLINTA: Syy.TILANVAIHTO,
