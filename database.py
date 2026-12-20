@@ -22,7 +22,9 @@ def luo_engine(polku: Path) -> Engine:
     # Samaa istuntoa käyttää vain yksi pyyntö, aina yksi työvaihe kerrallaan.
     engine = create_engine(
         URL.create("sqlite", database=str(polku)),
-        connect_args={"check_same_thread": False, "timeout": 5},
+        # Windowsissa URI-tulkinta voi olla oletuksena pois käytöstä.
+        # ATTACH tarvitsee sitä avatakseen varmistuksen vain lukuun (mode=ro).
+        connect_args={"uri": True, "check_same_thread": False, "timeout": 5},
         poolclass=NullPool,
     )
 
