@@ -1,13 +1,14 @@
 """Yhteyksien asetukset ja yhteinen transaktioraja reiteille ja valvonnalle."""
 
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, Request
 from sqlalchemy import URL, Engine, event, inspect
-from sqlalchemy.pool import NullPool
+from sqlalchemy.engine.interfaces import DBAPIConnection
+from sqlalchemy.pool import ConnectionPoolEntry, NullPool
 from sqlmodel import Session, SQLModel, create_engine
 
 # Mallien tuonti rekisteröi myös muut taulut SQLModel.metadataan.
@@ -29,7 +30,7 @@ def luo_engine(polku: Path) -> Engine:
     )
 
     @event.listens_for(engine, "connect")
-    def viiteavaimet(yhteys, tiedot):
+    def viiteavaimet(yhteys: DBAPIConnection, tiedot: ConnectionPoolEntry) -> None:
         # SQLite edellyttää asetusta jokaisessa fyysisessä yhteydessä.
         yhteys.execute("PRAGMA foreign_keys = ON")
 
@@ -58,7 +59,7 @@ def alusta(engine: Engine) -> None:
 
 
 @contextmanager
-def transaktio(engine: Engine, *, kirjoitus: bool) -> Iterator[Session]:
+def transaktio(engine: Engine, *, kirjoitus: bool) -> Generator[Session, None, None]:
     """Omista yksi istunto ja vahvista kaikki sen muutokset yhdessä."""
     # Session.begin tekee commitin vain normaalisti päättyvälle lohkolle.
     # Myös HTTPException johtaa rollbackiin. Ulompi with sulkee istunnon.
